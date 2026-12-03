@@ -5,13 +5,16 @@ import * as P from "../prices.js";
 
 const KEY = "oreProfitCalc.v1";
 const DATA_URL = new URL("../../data/ores.json", import.meta.url);
+// id: the jump bar's target (scrolled to, not a #link: the hash picks the tool).
 const SECTIONS = [
-  { title: "Moon ores", from: 29, to: 33, cols: ["Base", "Brimful", "Glistening", ""] },
-  { title: "Ores", from: 0, to: 29, cols: ["Base", "II-Grade", "III-Grade", "IV-Grade"] },
+  { id: "moon", title: "Moon ores", from: 29, to: 33, cols: ["Base", "Brimful", "Glistening", ""] },
+  { id: "ore", title: "Ores", from: 0, to: 29, cols: ["Base", "II-Grade", "III-Grade", "IV-Grade"] },
+  // SARO ores (Strategic Resources): no base grade; the row is named without "Flawed".
+  { id: "saro", title: "SARO ores", from: 60, to: 64, cols: ["Flawed", "X-Grade", "Z-Grade", ""], row: n => n.replace(/^Flawed /, "") },
 ];
 const GAS_SECTIONS = [                 // wormhole gas first, then k-space gas
-  { title: "Wormhole gas", from: 33, to: 42 },
-  { title: "K-space gas", from: 42, to: 60 },
+  { id: "whgas", title: "Wormhole gas", from: 33, to: 42 },
+  { id: "kgas", title: "K-space gas", from: 42, to: 60 },
 ];
 
 const TEMPLATE = `
@@ -125,6 +128,7 @@ const TEMPLATE = `
           <span><span class="swatch"></span>Higher income in section</span>
           <span><span class="flag"></span>Raw sells for more than compressed</span>
         </div>
+        <nav class="jumpbar" id="jumpbar" aria-label="Jump to section"></nav>
         <div class="tablewrap"><table id="ores"></table></div>
         <h2 style="margin-top:8px">Gas</h2>
         <div class="tablewrap"><table id="gas"></table></div>
@@ -354,11 +358,11 @@ export async function mount(el) {
       const max = Math.max(...vals, 1);
       const top = [...vals].sort((a, b) => b - a).slice(0, 3);
       const minTop = top.length ? top[top.length - 1] : Infinity;
-      html += `<tr class="sec"><th colspan="5">${sec.title}<span class="muted">${unit === "h" ? "ISK per hour, compressed" : "ISK per mined m³, compressed"}</span></th></tr>`;
+      html += `<tr class="sec" data-sec="${sec.id}"><th colspan="5">${sec.title}<span class="muted">${unit === "h" ? "ISK per hour, compressed" : "ISK per mined m³, compressed"}</span></th></tr>`;
       html += `<tr class="colh"><th>Ore</th>${sec.cols.map(c => `<th>${c}</th>`).join("")}</tr>`;
       for (const r of rows) {
         const hide = q && !r.some(c => c.name.toLowerCase().includes(q));
-        html += `<tr class="${hide ? "hidden" : ""}"><td class="name">${esc(r[0].name)}</td>`;
+        html += `<tr class="${hide ? "hidden" : ""}"><td class="name">${esc(sec.row ? sec.row(r[0].name) : r[0].name)}</td>`;
         for (let g = 0; g < 4; g++) {
           const c = r[g];
           if (!c) { html += `<td class="empty"></td>`; continue; }
@@ -379,7 +383,7 @@ export async function mount(el) {
     for (const sec of GAS_SECTIONS) {
       const gas = DATA.fam.slice(sec.from, sec.to).map(f => calc(f[0], gy));
       const gmax = Math.max(...gas.map(c => unit === "h" ? c.rH : c.rM3).filter(v => v != null), 1);
-      gh += `<tr class="sec"><th colspan="3">${sec.title}</th></tr><tr class="colh"><th>Gas cloud</th><th>Unit price</th><th>${unit === "h" ? "ISK / hour" : "ISK / m³"}</th></tr>`;
+      gh += `<tr class="sec" data-sec="${sec.id}"><th colspan="3">${sec.title}</th></tr><tr class="colh"><th>Gas cloud</th><th>Unit price</th><th>${unit === "h" ? "ISK / hour" : "ISK / m³"}</th></tr>`;
       for (const c of gas) {
         const hide = q && !c.name.toLowerCase().includes(q);
         const v = unit === "h" ? c.rH : c.rM3;
@@ -393,6 +397,14 @@ export async function mount(el) {
     renderBelt();
   }
   $("filter").addEventListener("input", renderTables);
+
+  // Jump bar above the tables: one button per section, scrolls to its title row.
+  $("jumpbar").innerHTML = [...SECTIONS, ...GAS_SECTIONS].map(s => `<button type="button" class="btn" data-jump="${s.id}">${s.title}</button>`).join("");
+  $("jumpbar").addEventListener("click", e => {
+    const b = e.target.closest("[data-jump]"); if (!b) return;
+    const row = el.querySelector(`tr.sec[data-sec="${b.dataset.jump}"]`); if (!row) return;
+    row.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  });
   const syncUnit = () => $$("#oreUnit button").forEach(x => x.setAttribute("aria-pressed", x.dataset.unit === S.unit));
   $$("#oreUnit button").forEach(b => b.addEventListener("click", () => { S.unit = b.dataset.unit; save(); syncUnit(); renderTables(); }));
 

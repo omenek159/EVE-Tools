@@ -127,6 +127,9 @@ th:first-child{text-align:left}
 tr.sec th{font-size:16px;color:var(--fg);text-align:left;padding:14px 4px 4px;border-bottom:1px solid var(--line)}
 tr.sec th .muted{font-family:var(--f-body);font-size:12px;text-transform:none;letter-spacing:0;font-weight:400;margin-left:8px}
 tr.colh th{padding-top:2px}
+.jumpbar{display:flex;gap:6px;flex-wrap:wrap;position:sticky;top:58px;z-index:5;margin:0 -14px;padding:6px 14px;background:var(--surface);border-bottom:1px solid var(--line)}
+.jumpbar .btn{padding:4px 10px;font-size:13px;border-radius:999px}
+tr.sec{scroll-margin-top:106px}
 td.name{font-weight:500;padding:0 8px 0 4px;white-space:nowrap}
 td.name small{display:block;font-weight:400;color:var(--muted);font-size:11.5px}
 td.cellwrap{padding:0}
