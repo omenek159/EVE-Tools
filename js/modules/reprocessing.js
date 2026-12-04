@@ -311,7 +311,14 @@ export async function mount(el) {
       if (pasteText) $("calc").click(); else { items = null; $("pasteErr").hidden = true; render(); }
     },
     what: "the sender's settings and items, at today's prices. Your own saved settings are unchanged.",
-    button: ["Recalculate with my settings", () => { S = own(); endShared(); leaveLink("reprocessing"); fill(); renderYields(); render(); }],
+    buttons: [
+      ["Recalculate with my settings", () => { S = own(); endShared(); leaveLink("reprocessing"); fill(); renderYields(); render(); }],
+      ["Cancel", () => {                // the tool as normally opened: own settings, nothing pasted
+        S = own(); endShared(); leaveLink("reprocessing");
+        $("paste").value = pasteText = ""; items = null; source = ""; $("pasteErr").hidden = true;
+        fill(); renderYields(); render();
+      }],
+    ],
   });
 
   /* ----- results ----- */

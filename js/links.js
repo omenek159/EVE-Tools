@@ -43,17 +43,18 @@ export async function copyText(text) {
 /* ---------- page parts ---------- */
 export const SHARE_BUTTON = `<button class="btn" data-share type="button" title="Save what's on this page on the server and copy a link to it">Copy link</button>
   <span class="msg share-msg" data-share-msg role="status"></span>`;
-export const LINK_NOTE = `<div class="shared-note" data-link-note hidden><p></p><button class="btn" type="button" hidden></button></div>`;
+export const LINK_NOTE = `<div class="shared-note" data-link-note hidden><p></p><div class="note-btns" hidden></div></div>`;
 
 /** Wire a tool's Copy link button and shared-link note (inside `el`).
  *  getState() -> the state to share, or [state, " (extra words for 'Link copied')"]
  *  apply(state) -> show a link's state (may be async); return false if it couldn't be used
  *  what: the note's text after "Opened from a shared link (date): "
- *  button: [label, onClick] for the note's button (onClick should end with close())
+ *  buttons: [[label, onClick], ...] for the note (each onClick should end with close()); the usual pair is
+ *    "Recalculate with my settings" (own settings, the link's inputs) and "Cancel" (the tool as normally opened)
  *  Returns { open(id), close(), shown() }. State should carry m/b (market, basis) for the market note. */
-export function linkUI(el, tool, { getState, apply, what, button }) {
+export function linkUI(el, tool, { getState, apply, what, buttons }) {
   const btn = el.querySelector("[data-share]"), msg = el.querySelector("[data-share-msg]");
-  const note = el.querySelector("[data-link-note]"), text = note.querySelector("p"), nb = note.querySelector("button");
+  const note = el.querySelector("[data-link-note]"), text = note.querySelector("p"), nb = note.querySelector(".note-btns");
   const say = (html, cls = "") => { msg.className = "msg share-msg " + cls; msg.innerHTML = html; };
   btn.addEventListener("click", async () => {
     btn.disabled = true; say("Creating the link…");
@@ -66,8 +67,11 @@ export function linkUI(el, tool, { getState, apply, what, button }) {
     } catch (e) { say(esc(e.message), "err"); }
     btn.disabled = false;
   });
-  nb.textContent = button[0];
-  nb.addEventListener("click", button[1]);
+  for (const [label, fn] of buttons) {
+    const b = document.createElement("button");
+    b.className = "btn"; b.type = "button"; b.textContent = label; b.addEventListener("click", fn);
+    nb.appendChild(b);
+  }
 
   const close = () => { note.hidden = true; };
   async function open(id) {

@@ -260,6 +260,7 @@ p.note{font-size:13px;color:var(--muted);margin:0}
 .shared-note{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px;padding:10px 14px;
   border:1px solid var(--accent);border-radius:12px;background:var(--panel);font-size:13px}
 .shared-note p{margin:0;max-width:110ch}
+.shared-note .note-btns{display:flex;gap:8px;flex-wrap:wrap}
 footer.rdf-notes{max-width:none;border-top:1px solid var(--line);padding-top:14px;margin-top:24px;display:flex;flex-direction:column;gap:6px;scroll-margin-top:58px}
 footer.rdf-notes:focus{outline:none}
 footer.rdf-notes h2{font-size:15px}

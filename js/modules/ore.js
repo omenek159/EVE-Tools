@@ -1,6 +1,7 @@
 // Mining calculator module, menu "Mining calc" (ported from the standalone Ore Profit Calculator v26).
 // Prices come from the app's shared price service (js/prices.js: market and basis chosen in Settings).
 import { r2, nf2, nf0, isk, fullIsk, esc, showTip, hideTip, store, sendTo } from "../shared.js";
+import { leaveLink, linkUI, SHARE_BUTTON, LINK_NOTE } from "../links.js";
 import * as P from "../prices.js";
 
 const KEY = "oreProfitCalc.v1";
@@ -19,9 +20,10 @@ const GAS_SECTIONS = [                 // wormhole gas first, then k-space gas
 
 const TEMPLATE = `
   <div class="head">
-    <h1>Mining calculator</h1>
+    <div class="title-row"><h1>Mining calculator</h1>${SHARE_BUTTON}</div>
     <span class="sub">Income per hour and belt value for your fleet, priced from Fuzzwork market data</span>
   </div>
+  ${LINK_NOTE}
   <div class="layout">
     <aside class="side">
 
@@ -141,6 +143,8 @@ let DATA, S, $, $$, init;
 let belt = null;              // {rocks, unknown} from the last Calculate; never saved
 let cargo = null;             // {items, skipped} from the last Add cargo; never saved
 let BY_NAME, CARGO_NAMES;
+let shared = false, link = null;            // shared: showing a shared link's settings (not saved here); link: linkUI()
+const pasted = { cargo: "", scan: "" };     // the pastes as they were at the last Add cargo / Calculate belt value
 
 function defaults() {
   return {
@@ -163,7 +167,32 @@ function loadState() {
   delete S.prices; delete S.hub; delete S.basis;
   S.sess = Object.assign({ h: 1, m: 0, best: false, pct: 5, mode: "dur", end: "", unlimited: false }, S.sess || {});
 }
-const save = () => store.setJSON(KEY, S);
+// Every change saves; while a shared link is shown nothing is saved (the visitor's own settings stay as they were).
+const save = () => { leaveLink("mining"); if (!shared) store.setJSON(KEY, S); };
+
+/* ---------- shared links ----------
+   State in a link: { v: 1, s: { miners, huffers, fleetTab, unit, sess }, cargo: paste, scan: paste, m: market, b: basis }.
+   sess.endAt (unix ms) replaces sess.end (a local clock time) so the end time is right in any time zone.
+   cargo / scan are the pastes as they were when last calculated ("" if not calculated). Read field by field with
+   defaults for anything missing or unknown, so fields added later keep old links working. */
+function settingsFrom(s) {
+  const d = defaults(), o = s && typeof s === "object" ? s : {};
+  const num = (v, hi = 1e6) => { const n = +v; return Number.isFinite(n) ? Math.min(hi, Math.max(0, n)) : 0; };
+  const nm = (v, def) => typeof v === "string" && v.trim() ? v.slice(0, 40) : def;
+  const list = a => Array.isArray(a) ? a.filter(x => x && typeof x === "object").slice(0, 50) : null;
+  const miners = list(o.miners), huffers = list(o.huffers);
+  if (miners) d.miners = miners.map((m, i) => ({ name: nm(m.name, "Miner " + (i + 1)), mod: num(m.mod), crit: num(m.crit, 100),
+    mul: num(m.mul, 10000), drone: num(m.drone), on: m.on !== false }));
+  if (huffers) d.huffers = huffers.map((h, i) => ({ name: nm(h.name, "Huffer " + (i + 1)), mod: num(h.mod), on: h.on !== false }));
+  if (o.fleetTab === "gas") d.fleetTab = "gas";
+  if (o.unit === "m3") d.unit = "m3";
+  const ss = o.sess && typeof o.sess === "object" ? o.sess : {};
+  let end = "";
+  if (+ss.endAt > 0) { const t = new Date(+ss.endAt); end = String(t.getHours()).padStart(2, "0") + ":" + String(t.getMinutes()).padStart(2, "0"); }
+  d.sess = { h: num(ss.h, 1000), m: num(ss.m, 59), best: !!ss.best, pct: ss.pct == null ? 5 : num(ss.pct, 100),
+    mode: ss.mode === "end" && end ? "end" : "dur", end, unlimited: !!ss.unlimited };
+  return d;
+}
 
 /* ---------- math ---------- */
 const minerYield = m => r2((+m.mod || 0) * (1 + (+m.crit || 0) / 100 * (+m.mul || 0) / 100) + (+m.drone || 0));
@@ -718,15 +747,15 @@ export async function mount(el) {
   $("calcBelt").addEventListener("click", () => {
     const parsed = parseScan($("scan").value);
     if (!parsed.rocks.length) { beltErr.textContent = "No asteroids found. Copy the results from the Mining scanner window and paste them again."; beltErr.hidden = false; return; }
-    beltErr.hidden = true; belt = parsed; $("scanBox").open = false; renderBelt();
+    beltErr.hidden = true; belt = parsed; pasted.scan = $("scan").value; $("scanBox").open = false; renderBelt();
   });
   $("calcCargo").addEventListener("click", () => {
     const parsed = parseCargo($("cargo").value);
     if (!parsed.items.length) { cargoErr.textContent = "No ore found. Copy the contents of your ore hold (name and quantity first) and paste them again."; cargoErr.hidden = false; return; }
-    cargoErr.hidden = true; cargo = parsed; renderBelt();
+    cargoErr.hidden = true; cargo = parsed; pasted.cargo = $("cargo").value; renderBelt();
   });
-  $("clearCargo").addEventListener("click", () => { $("cargo").value = ""; cargo = null; cargoErr.hidden = true; renderBelt(); });
-  $("clearBelt").addEventListener("click", () => { $("scan").value = ""; belt = null; beltErr.hidden = true; renderBelt(); });
+  $("clearCargo").addEventListener("click", () => { $("cargo").value = ""; cargo = null; cargoErr.hidden = true; leaveLink("mining"); renderBelt(); });
+  $("clearBelt").addEventListener("click", () => { $("scan").value = ""; belt = null; beltErr.hidden = true; leaveLink("mining"); renderBelt(); });
 
   /* ---------- Reprocess: send the hold's or the belt's ore to the Reprocessing tool ----------
      Active once Add cargo / Calculate belt value has run on the current paste; editing the paste turns it off
@@ -758,7 +787,7 @@ export async function mount(el) {
       e.preventDefault(); e.stopPropagation();          // the button sits in the section's title: don't fold it
       if (!$(btn).disabled) sendTo("reprocessing", { text: text(), from: key === "cargo" ? "cargo hold" : "scanner results" });
     });
-    $(box).addEventListener("input", () => { fresh[key] = false; syncRp(); });
+    $(box).addEventListener("input", () => { fresh[key] = false; syncRp(); leaveLink("mining"); });
   }
   // These run after the handlers above: a paste that didn't parse shows an error and leaves the button off.
   $("calcCargo").addEventListener("click", () => { fresh.cargo = !!cargo && cargoErr.hidden; syncRp(); });
@@ -776,15 +805,49 @@ export async function mount(el) {
   };
   init();
   P.want(allIds());
+
+  /* ---------- shared links: the fleet, the session settings and the calculated pastes ---------- */
+  const recalc = () => {           // run the pastes through Add cargo / Calculate belt value again
+    cargo = belt = null;
+    if ($("cargo").value.trim()) $("calcCargo").click();
+    if ($("scan").value.trim()) $("calcBelt").click();
+    renderBelt();
+  };
+  link = linkUI(el, "mining", {
+    getState: () => {
+      const t = S.sess.mode === "end" ? endTarget() : null, { end, ...sess } = S.sess;
+      return { v: 1, s: { miners: S.miners, huffers: S.huffers, fleetTab: S.fleetTab, unit: S.unit, sess: t ? { ...sess, endAt: t.getTime() } : sess },
+        cargo: cargo ? pasted.cargo : "", scan: belt ? pasted.scan : "", m: P.hub(), b: P.basis() };
+    },
+    apply: st => {
+      shared = true;
+      S = settingsFrom(st.s);
+      $("cargo").value = typeof st.cargo === "string" ? st.cargo : "";
+      $("scan").value = typeof st.scan === "string" ? st.scan : "";
+      if ($("cargo").value) $("cargoBox").open = true;
+      init(); recalc();
+    },
+    what: "the sender's fleet, session and pastes, at today's prices. Your own saved settings are unchanged.",
+    buttons: [
+      ["Recalculate with my settings", () => { shared = false; link.close(); leaveLink("mining"); loadState(); init(); recalc(); }],
+      ["Cancel", () => {                // the tool as normally opened: own settings, nothing pasted
+        shared = false; link.close(); leaveLink("mining"); loadState();
+        $("cargo").value = $("scan").value = ""; init(); recalc();
+      }],
+    ],
+  });
 }
 
 /** Called by Settings → reset after the module's saved data was removed. */
 export function reset() {
   if (!init) return;
+  shared = false; link?.close();
   loadState(); belt = null; cargo = null;
   $("scan").value = ""; $("cargo").value = "";
   init();
 }
+
+export function openLink(id) { return link?.open(id); }
 
 /** For the update bar: what would be lost by reloading the page now. */
 export function unsavedNote() {

@@ -10,7 +10,7 @@
  * Errors: {"error":"message"} with a 4xx/5xx status.
  */
 
-const MODULES  = ['reprocessing', 'rdf'];   // tools that can share their state
+const MODULES  = ['reprocessing', 'rdf', 'mining'];   // tools that can share their state
 const PER_HOUR = 30;
 const ID_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 

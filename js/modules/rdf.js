@@ -340,7 +340,7 @@ export async function mount(el) {
     getState: linkState,
     apply: st => { S = stateFrom(st); fill(); $("#lootPaste").value = dronesText(st.drones); onPaste(); },
     what: "the sender's wormhole, ships, wave, Nanoswarms and drones, at today's prices.",
-    button: ["Start over", () => { S = defaults(); fill(); link.close(); touched(); }],
+    buttons: [["Cancel", () => { S = defaults(); fill(); link.close(); touched(); }]],   // RDF saves nothing: back to the defaults
   });
   try {
     const r = await fetch(DATA_URL);
