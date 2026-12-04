@@ -4,7 +4,8 @@ import { APP_VERSION } from "./version.js";
 import * as P from "./prices.js";
 
 /* ---------- module registry ----------
-   To add a tool: create js/modules/<name>.js exporting mount(el) and optionally reset(),
+   To add a tool: create js/modules/<name>.js exporting mount(el) and optionally reset(), unsavedNote() and
+   openLink(id) (shows a shared link's state: js/links.js, link.php),
    then add one entry here. `tag` (optional) is a small label next to the name in the menu, e.g. "WIP". `keys` are the browser-storage keys the module uses (for Settings → reset). */
 const MODULES = [
   { id: "mining", label: "Mining calc", file: "./modules/ore.js",
@@ -56,10 +57,14 @@ function load(m) {
   return p;
 }
 
+// #<tool> opens a tool; #<tool>/<id> also opens a shared link (js/links.js) in it.
 function route() {
-  const h = location.hash.slice(1);
+  const [h, linkId] = location.hash.slice(1).split("/");
   const m = LIVE.find(x => x.id === h) || LIVE.find(x => x.id === APP.start) || LIVE[0];
-  load(m).catch(() => {});
+  load(m).then(mod => {
+    if (!linkId || m.id !== h) return;
+    if (mod.openLink) mod.openLink(linkId); else history.replaceState(null, "", `#${m.id}`);
+  }).catch(() => {});
   views.querySelectorAll("[data-view-panel]").forEach(p => p.hidden = p.dataset.viewPanel !== m.id);
   menu.querySelectorAll("a[data-view]").forEach(a => a.dataset.view === m.id ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   hideTip();
@@ -148,7 +153,7 @@ renderPrices();
    Re-read js/version.js from the server, bypassing the browser cache. When its APP_VERSION is newer than the one
    this page loaded, offer a reload. Versions are "MAJOR.MINOR" (a plain "3" counts as "3.0"). */
 const VERSION_URL = new URL("./version.js", import.meta.url);
-const SHELL_FILES = ["../index.html", "../css/app.css", "./app.js", "./shared.js", "./prices.js", "./version.js", "../data/ores.json", "../data/markets.json", "../data/rdf.json"];
+const SHELL_FILES = ["../index.html", "../css/app.css", "./app.js", "./shared.js", "./prices.js", "./links.js", "./version.js", "../data/ores.json", "../data/markets.json", "../data/rdf.json"];
 let lastCheck = 0, checking = false, noServer = false, dismissed = "";
 const VERSION_RE = /APP_VERSION\s*=\s*["']?(\d+(?:\.\d+)?)/;
 // Compare "MAJOR.MINOR" versions part by part (so 3.10 is newer than 3.9): >0 when a is newer than b.

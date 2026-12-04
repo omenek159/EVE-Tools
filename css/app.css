@@ -254,6 +254,12 @@ p.note{font-size:13px;color:var(--muted);margin:0}
 .title-row{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
 .title-row .tag{font-family:var(--f-body);font-size:11px;letter-spacing:.04em;color:var(--muted);border:1px solid var(--line);border-radius:3px;padding:0 5px;align-self:center}
 .title-row .btn-link{font-size:14px}
+.title-row .btn{align-self:center;padding:4px 10px;font-size:13px}
+.share-msg{align-self:center} .share-msg input{width:min(420px,70vw);margin-left:6px;font-size:12px;padding:3px 6px}
+/* Shown above a tool opened from a shared link (js/links.js) */
+.shared-note{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px;padding:10px 14px;
+  border:1px solid var(--accent);border-radius:12px;background:var(--panel);font-size:13px}
+.shared-note p{margin:0;max-width:110ch}
 footer.rdf-notes{max-width:none;border-top:1px solid var(--line);padding-top:14px;margin-top:24px;display:flex;flex-direction:column;gap:6px;scroll-margin-top:58px}
 footer.rdf-notes:focus{outline:none}
 footer.rdf-notes h2{font-size:15px}
