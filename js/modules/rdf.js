@@ -2,13 +2,14 @@
 // The Fabricator holds m × n(n+1)/2 data after wave n is cleared (wave n adds m × n); m = class unit U × threat
 // multiplier T. Threat comes from the Rampancy of the ships on grid. Mechanics: patch notes 23.02 and 24.01
 // (2026-09-22 data increase); U and T from in-game cargo scans (corp sheet "Rampant Drone Science"), see below.
-import { nf0, isk, esc, store } from "../shared.js";   // store: only to clear what an earlier version saved
+import { nf0, isk, esc, store } from "../shared.js";
 import * as P from "../prices.js";
 import { leaveLink, linkUI, SHARE_BUTTON, LINK_NOTE } from "../links.js";
 
 const DATA_URL = new URL("../../data/rdf.json", import.meta.url);   // the hybrid drones the Fabricator drops
 const SIZES = { 5: "light", 10: "medium", 25: "heavy" };              // by packaged m³
-const OLD_KEY = "eveTools.rdf.v1";   // earlier versions saved settings here; nothing is saved now
+const OLD_KEY = "eveTools.rdf.v1";   // earlier versions saved settings here; removed on mount
+const KEY = "eveTools.rdf.v2";       // { order: [Nanoswarm names] }: the only thing RDF saves
 
 /* ---------- game constants (edit these two maps after a patch) ---------- */
 // Class unit U = data after wave 1 at Low threat. C2–C6 measured (C1 shares C2/C3's loot tier, not measured).
@@ -95,7 +96,7 @@ const TEMPLATE = `
       <section class="panel" aria-labelledby="h-rdf-swarm">
         <div class="head"><h2 id="h-rdf-swarm">Nanoswarms</h2><button class="btn" id="swarmReset" type="button" title="Show every Nanoswarm normally again">Reset</button></div>
         <p class="note">Two Nanoswarms become vulnerable on waves <b class="num">${[...SWARM_WAVES].join(", ")}</b>. Destroy one for its 20% bonus; the other self-destructs. Clear the wave without destroying either and you get no bonus.</p>
-        <table class="data swarms"><thead><tr><th colspan="2">Nanoswarm</th><th>20% bonus</th></tr></thead>
+        <table class="data swarms"><thead><tr><th colspan="3">Nanoswarm <span class="muted">· 20% bonus</span></th><th aria-label="Chosen or skipped"></th></tr></thead>
           <tbody id="swarmRows"></tbody></table>
       </section>
     </aside>
@@ -153,8 +154,18 @@ const TEMPLATE = `
 /* ---------- state ---------- */
 let S, $, DRONES = new Map(), loot = [], ignored = 0;   // DRONES: lower-case name -> {id, name, vol}; loot: pasted drones
 let link = null;                                         // linkUI(): Copy link and the shared-link note
-// Nothing is saved in the browser: every visit starts from these.
-function defaults() { return { cls: "C3", ships: {}, wave: 20, step: 5, open: true, dim: [] }; }
+// Every visit starts from these; only the Nanoswarm order is saved (see loadOrder).
+// marks: Nanoswarm name -> 1 (chosen: its bonus was taken) or -1 (skipped). Not saved; shared links carry them.
+function defaults() { return { cls: "C3", ships: {}, wave: 20, step: 5, open: true, marks: {} }; }
+const NAMES = SWARMS.map(x => x[0]);
+let order = [...NAMES];   // Nanoswarm names in the order the user arranged them
+// Saved names in their saved order: unknown names are dropped, Nanoswarms new to the list go at the end.
+function loadOrder() {
+  const saved = store.getJSON(KEY, null)?.order;
+  const known = Array.isArray(saved) ? [...new Set(saved.filter(n => NAMES.includes(n)))] : [];
+  return [...known, ...NAMES.filter(n => !known.includes(n))];
+}
+function saveOrder() { if (order.every((n, i) => n === NAMES[i])) store.remove(KEY); else store.setJSON(KEY, { order }); }
 const clampWave = v => Math.min(MAX_WAVE, Math.max(MIN_WAVE, Math.round(+v) || MIN_WAVE));
 const count = id => Math.max(0, Math.floor(+S.ships[id] || 0));
 const shipsOnGrid = () => SHIPS.reduce((a, [id]) => a + count(id), 0);
@@ -166,11 +177,13 @@ const m = () => baseData(S.cls, threatOf(rampancy()));
 const touched = () => leaveLink("rdf");   // the page no longer shows what a shared link held
 
 /* ---------- shared links ----------
-   State in a link: { v: 1, cls, ships: {id: count}, wave, step, dim: [Nanoswarm names], drones: [[typeID, quantity]],
-   m: market, b: price basis }. Read field by field: anything missing or unknown falls back to the defaults, so
-   fields added later (e.g. which Nanoswarms were destroyed or skipped) only need a default here, and old links
-   keep opening. Raise v only when an existing field changes its meaning, and keep reading the older v. */
-const linkState = () => ({ v: 1, cls: S.cls, ships: { ...S.ships }, wave: S.wave, step: S.step, dim: [...S.dim],
+   State in a link: { v: 1, cls, ships: {id: count}, wave, step, swarms: {Nanoswarm name: 1 chosen | -1 skipped},
+   drones: [[typeID, quantity]], m: market, b: price basis }. Read field by field: anything missing or unknown falls
+   back to the defaults, so fields added later only need a default here, and old links keep opening. Links made
+   before the marks have dim: [Nanoswarm names] instead (rows the sender had dimmed): read as skipped. The order
+   of the Nanoswarm list isn't in links: it's the viewer's own. Raise v only when an existing field changes its
+   meaning, and keep reading the older v. */
+const linkState = () => ({ v: 1, cls: S.cls, ships: { ...S.ships }, wave: S.wave, step: S.step, swarms: { ...S.marks },
   drones: loot.map(d => [d.id, d.qty]), m: P.hub(), b: P.basis() });
 function stateFrom(st) {
   const d = defaults();
@@ -178,7 +191,9 @@ function stateFrom(st) {
   for (const [id] of SHIPS) { const n = Math.floor(+st.ships?.[id] || 0); if (n > 0) d.ships[id] = Math.min(n, 9999); }
   if (+st.wave) d.wave = clampWave(st.wave);
   if (st.step === 1 || st.step === 5) d.step = st.step;
-  if (Array.isArray(st.dim)) d.dim = st.dim.filter(n => SWARMS.some(x => x[0] === n));
+  if (Array.isArray(st.dim)) for (const n of st.dim) if (NAMES.includes(n)) d.marks[n] = -1;
+  if (st.swarms && typeof st.swarms === "object")
+    for (const [n, v] of Object.entries(st.swarms)) if (NAMES.includes(n) && (v === 1 || v === -1)) d.marks[n] = v;
   return d;
 }
 // The drones as cargo list-view lines (name, quantity), so the paste box reads like a normal paste.
@@ -249,20 +264,49 @@ function render() {
   renderTiles();
 }
 
-// Nanoswarm list; a click dims a row (e.g. the ones you don't want) and a second click brings it back.
+// Nanoswarm list, in the user's order: drag a row by its grip (or Alt+↑/↓ on a focused row) to move it;
+// ✓ marks a Nanoswarm as chosen (green), ✗ as skipped (red); pressing the same button again clears the mark.
+const SWARM_BY_NAME = new Map(SWARMS.map(x => [x[0], x]));
 function renderSwarms() {
-  const dim = new Set(S.dim);
-  $("#swarmRows").innerHTML = SWARMS.map(([n, e, ico]) => {
-    const [file, mod] = ico.split(" ");
-    return `<tr data-swarm="${esc(n)}" tabindex="0" aria-pressed="${dim.has(n)}"${dim.has(n) ? ` class="dim"` : ""}>
-      <td class="ico"><img src="${ICON_DIR}${file}.png" alt="" width="24" height="24"${mod ? ` class="${mod}"` : ""}></td><td>${esc(n)}</td><td>${esc(e)}</td></tr>`;
+  $("#swarmRows").innerHTML = order.map(n => {
+    const [, e, ico] = SWARM_BY_NAME.get(n), [file, mod] = ico.split(" "), mk = S.marks[n] || 0;
+    const cls = mk === 1 ? ` class="pick"` : mk === -1 ? ` class="skip"` : "";
+    return `<tr data-swarm="${esc(n)}" tabindex="0"${cls} title="Drag the grip or press Alt+↑ / Alt+↓ to move">
+      <td class="grip" aria-hidden="true">⋮⋮</td>
+      <td class="ico"><img src="${ICON_DIR}${file}.png" alt="" width="24" height="24"${mod ? ` class="${mod}"` : ""}></td><td class="nm"><span class="n">${esc(n)}</span><span class="b">${esc(e)}</span></td>
+      <td class="mk"><button type="button" class="mk-btn ok" data-mark="1" aria-pressed="${mk === 1}" aria-label="${esc(n)}: chosen" title="Chosen: we took this bonus">✓</button><button type="button" class="mk-btn bad" data-mark="-1" aria-pressed="${mk === -1}" aria-label="${esc(n)}: skipped" title="Skipped">✗</button></td></tr>`;
   }).join("");
-  $("#swarmReset").disabled = !dim.size;
+  $("#swarmReset").disabled = !Object.keys(S.marks).length;
 }
-function toggleSwarm(n) {
-  S.dim = S.dim.includes(n) ? S.dim.filter(x => x !== n) : [...S.dim, n]; touched();
-  renderSwarms();
-  $(`#swarmRows tr[data-swarm="${CSS.escape(n)}"]`)?.focus();
+const focusSwarm = (n, sel = "") => $(`#swarmRows tr[data-swarm="${CSS.escape(n)}"] ${sel}`.trim())?.focus();
+function markSwarm(n, v) {
+  if (S.marks[n] === v) delete S.marks[n]; else S.marks[n] = v;
+  touched(); renderSwarms(); focusSwarm(n, `[data-mark="${v}"]`);
+}
+function moveSwarm(n, by) {
+  const i = order.indexOf(n), j = i + by;
+  if (i < 0 || j < 0 || j >= order.length) return;
+  order.splice(i, 1); order.splice(j, 0, n); saveOrder(); renderSwarms(); focusSwarm(n);
+}
+// Drag by the grip with pointer events (mouse, touch and pen alike): the row moves in the table as the pointer passes
+// the middle of its neighbours; the new order is saved on release.
+function dragSwarm(e) {
+  const grip = e.target.closest(".grip"); if (!grip || e.button > 0) return;
+  const tr = grip.parentElement, body = tr.parentElement;
+  e.preventDefault(); tr.classList.add("dragging");   // listen on window: moving the row in the DOM would drop pointer capture
+  const move = ev => {
+    const rows = [...body.children].filter(r => r !== tr);
+    const next = rows.find(r => { const b = r.getBoundingClientRect(); return ev.clientY < b.top + b.height / 2; });
+    if (next !== tr.nextElementSibling) body.insertBefore(tr, next || null);
+  };
+  const end = () => {
+    removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
+    tr.classList.remove("dragging");
+    const now = [...body.children].map(r => r.dataset.swarm);
+    if (now.some((n, i) => n !== order[i])) { order = now; saveOrder(); }
+    renderSwarms(); focusSwarm(tr.dataset.swarm);
+  };
+  addEventListener("pointermove", move); addEventListener("pointerup", end); addEventListener("pointercancel", end);
 }
 
 // The payout tiles for the selected wave.
@@ -336,11 +380,12 @@ export async function mount(el) {
   $ = sel => el.querySelector(sel);
   S = defaults();
   store.remove(OLD_KEY);
+  order = loadOrder();
   link = linkUI(el, "rdf", {
     getState: linkState,
     apply: st => { S = stateFrom(st); fill(); $("#lootPaste").value = dronesText(st.drones); onPaste(); },
     what: "the sender's wormhole, ships, wave, Nanoswarms and drones, at today's prices.",
-    buttons: [["Cancel", () => { S = defaults(); fill(); link.close(); touched(); }]],   // RDF saves nothing: back to the defaults
+    buttons: [["Cancel", () => { S = defaults(); fill(); link.close(); touched(); }]],   // RDF saves no state: back to the defaults
   });
   try {
     const r = await fetch(DATA_URL);
@@ -388,19 +433,25 @@ export async function mount(el) {
   $("#lootPaste").addEventListener("input", () => { touched(); onPaste(); });
   $("#lootClear").addEventListener("click", () => { $("#lootPaste").value = ""; touched(); onPaste(); $("#lootPaste").focus(); });
   $("#swarmRows").addEventListener("click", e => {
-    const tr = e.target.closest("tr[data-swarm]"); if (tr) toggleSwarm(tr.dataset.swarm);
+    const b = e.target.closest("[data-mark]"); if (b) markSwarm(b.closest("tr").dataset.swarm, +b.dataset.mark);
   });
   $("#swarmRows").addEventListener("keydown", e => {
-    const tr = e.target.closest("tr[data-swarm]"); if (!tr) return;
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleSwarm(tr.dataset.swarm); }
+    const tr = e.target.closest("tr[data-swarm]"); if (!tr || !e.altKey) return;
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); moveSwarm(tr.dataset.swarm, e.key === "ArrowUp" ? -1 : 1); }
   });
-  $("#swarmReset").addEventListener("click", () => { S.dim = []; touched(); renderSwarms(); });
+  $("#swarmRows").addEventListener("pointerdown", dragSwarm);
+  $("#swarmReset").addEventListener("click", () => { S.marks = {}; touched(); renderSwarms(); });
 
   fill();
 }
 
 // The rest is easy to set again.
-export const unsavedNote = () => [shipsOnGrid() ? "the RDF fleet" : "", loot.length ? "the pasted RDF loot" : ""].filter(Boolean).join(" and ") || null;
+export function unsavedNote() {
+  const l = [shipsOnGrid() ? "the RDF fleet" : "", loot.length ? "the pasted RDF loot" : "",
+    Object.keys(S?.marks || {}).length ? "the Nanoswarm marks" : ""].filter(Boolean);
+  return l.length ? l.slice(0, -1).join(", ") + (l.length > 1 ? " and " : "") + l.at(-1) : null;
+}
 
-export function reset() { S = defaults(); if ($) fill(); }
+// After Settings → reset (removes KEY): the default Nanoswarm order.
+export function reset() { S = defaults(); order = [...NAMES]; if ($) fill(); }
 export function openLink(id) { return link?.open(id); }
