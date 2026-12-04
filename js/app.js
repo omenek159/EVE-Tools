@@ -45,9 +45,14 @@ function load(m) {
   el.innerHTML = `<p class="sub">Loading ${m.label}…</p>`;
   views.appendChild(el);
   const p = import(m.file)
-    .then(async mod => { await mod.mount(el); return mod; })
+    .catch(err => { err.importFailed = true; throw err; })
+    .then(async mod => { await mod.mount(el); onceDone(); return mod; })
     .catch(err => {
       console.error(err);
+      // After an update, a tool opened for the first time comes from the server while the files this page loaded
+      // earlier stay in memory, so they may not fit together (e.g. "does not provide an export named ..."): refresh
+      // the cached files and reload, once per tab. A real outage still ends in the message below.
+      if (err.importFailed && navigator.onLine !== false && reloadOnce()) return new Promise(() => {});
       el.innerHTML = `<p class="msg err">Couldn't load ${m.label}. Reload the page to try again.</p>`;
       loaded.delete(m.id);
       throw err;
@@ -179,13 +184,23 @@ async function checkVersion() {
   } catch (_) { /* offline: try again next time */ }
   finally { checking = false; }
 }
-document.getElementById("updReload").addEventListener("click", async () => {
-  // Refresh the browser's cached copies first, so Reload can't mix old and new files.
+// Refresh the browser's cached copies first, so the reload can't mix old and new files.
+async function freshReload() {
   const urls = [...SHELL_FILES, ...LIVE.map(m => m.file)].map(f => new URL(f, import.meta.url));
   urls.push(new URL(location.pathname, location.href));   // the page as it was opened ("/" as well as "/index.html")
   await Promise.all(urls.map(u => fetch(u, { cache: "reload" }).catch(() => {})));
   location.reload();
-});
+}
+document.getElementById("updReload").addEventListener("click", freshReload);
+// A tool that couldn't load reloads the page once per tab (sessionStorage flag, cleared once a tool loads).
+const RELOAD_FLAG = "eveTools.reloadedForTool";
+function reloadOnce() {
+  try { if (sessionStorage.getItem(RELOAD_FLAG)) return false; sessionStorage.setItem(RELOAD_FLAG, "1"); }
+  catch (_) { return false; }      // no sessionStorage: no way to stop a reload loop, so don't reload
+  freshReload();
+  return true;
+}
+function onceDone() { try { sessionStorage.removeItem(RELOAD_FLAG); } catch (_) {} }
 document.getElementById("updLater").addEventListener("click", () => {
   dismissed = document.getElementById("updBar").dataset.latest || "";    // don't ask again for this version
   document.getElementById("updWrap").hidden = true;

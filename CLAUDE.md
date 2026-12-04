@@ -7,7 +7,7 @@ Multipurpose web app for EVE Online: a set of calculators behind one shell (head
 ```
 index.html               shell only: header (logo, price status, settings button), menu container, update bar, settings drawer, #views, #tip
 css/app.css              all styles; theme tokens at the top (light + dark)
-js/app.js                MODULES registry, menu, hash routing, lazy loading, settings, update check
+js/app.js                MODULES registry, menu, hash routing, lazy loading (a tool that fails to load after an update reloads the page once), settings, update check
 js/version.js            APP_VERSION "MAJOR.MINOR" — raise it on every release; open pages poll this file for the update bar
 prices.php               serves the prices saved by cron/prices.php (cache/prices_*.json) + the app version; fetches from Fuzzwork only items it has never priced
 stats.php                visitor statistics (private, password): visitors, visits, peak hours, tools, markets, countries/cities, IP list
@@ -78,6 +78,8 @@ data/*.json              static data a module fetches (hand-maintained; game dat
 
 **Visitor statistics:** every open page POSTs a heartbeat to `prices.php` (`beat=1`; POST to the price endpoint so ad blockers don't take it for a tracker) on load, on tab change, every 2 minutes while visible, and once with no tool when hidden or closed; `pv` is a random id per page load (memory only: no cookie, no storage), `r=1` when the browser had `eveTools.prices.v1` before (returning). `lib/usage.php` appends it to `cache/usage/<UTC day>.jsonl` with the IP address, device/browser/system from the User-Agent and the location from the GeoIP database; bots (User-Agent) are skipped. On the first beat of a UTC day and whenever stats.php opens, finished days are folded into `cache/usage/summary.json` (counts only, kept for good; per-day visitor ids until the month ends, then the month's distinct count) and raw files older than 30 days are deleted. A visit's time on a tool = time to its next beat, at most 150 s. `stats.php` (not in the menu) shows it behind a password (signed cookie for 30 days, 10 wrong passwords per IP per hour); times in UTC.
 
+**Cloudflare** is in front of both sites. Its Browser Cache TTL must stay "Respect Existing Headers" (set 2026-12-04): its default (4 hours) replaced the `no-cache` from `.htaccess` on `.js`/`.css`, so browsers mixed old and new files after a deploy. Check with `curl -sI <site>/js/app.js` (expect `cache-control: no-cache`).
+
 **Update bar:** the shell re-reads `js/version.js` (no-store) every 5 minutes and when the tab comes back; if its APP_VERSION is higher than the loaded one, it offers a reload.
 
 **Releasing:** raise `APP_VERSION` in `js/version.js` with every release (see Versioning below).
@@ -102,26 +104,29 @@ Ask the user before every commit and push.
 
 | Branch | What goes there |
 |---|---|
-| `main` | what's live. Never commit to it directly: it only receives merges from `rc` and `fix-*`. |
-| `rc` | release candidate: finished features merged together for the final test on the test site, plus fixes for problems that come from combining them. |
-| `feat-<name>` | one new module or bigger piece of work each (e.g. `feat-reprocessing`, `feat-rdf`). Updated only from `main`, never from `rc` (that would pull in other unreleased features). |
-| `fix-<name>` | any small change to live, made from the latest `main`; deleted once merged. |
+| `main` | what's live. Never commit to it directly: it receives merges from `develop` (releases) and, for urgent fixes only, from `fix-*`. |
+| `develop` | the next release (called `rc` until 2026-12-04): finished features and small fixes collected and tested on the test site; merged into `main` when the user decides to release. Small fixes may be committed on it directly. |
+| `feat-<name>` | one new module or bigger piece of work each (e.g. `feat-reprocessing`, `feat-direct-links`), made from `develop` and updated from `develop` (to pick up its fixes). |
+| `fix-<name>` | an urgent change to live that can't wait for the next release, made from the latest `main`; deleted once merged. |
 
-- **New feature:** `feat-*` → merge into `rc` → test `rc` on the test site → raise MINOR on `rc` → merge `rc` into `main` → run Deploy on `main` → merge `main` into the other `feat-*` branches.
-- **Small change:** `fix-*` from `main` → raise MINOR → test on the test site → merge into `main` → run Deploy on `main` → merge `main` into `rc` and every `feat-*` (otherwise the next release would undo the fix) → delete the `fix-*` branch.
-- **Bug in an unreleased feature:** fix it on its `feat-*` branch, then merge that into `rc` again.
+- **New feature:** `feat-*` from `develop` → when finished, merge into `develop` → test `develop` on the test site → release.
+- **Small change:** commit it on `develop` → test on the test site → merge `develop` into the `feat-*` branches being worked on; it goes live with the next release.
+- **Release** (when the user says so): raise MINOR on `develop` → merge `develop` into `main` → run Deploy on `main` → merge `main` into the `feat-*` branches.
+- **Urgent fix to live:** `fix-*` from `main` → raise MINOR → test on the test site → merge into `main` → run Deploy on `main` → merge `main` into `develop` and every `feat-*` (otherwise the next release would undo the fix) → delete the `fix-*` branch.
+- **Bug in an unreleased feature:** fix it on its `feat-*` branch (merge that into `develop` again if it's already there).
 - Before working on a branch, fetch and update it: the user also commits from their own computer.
-- The test site shows whichever branch was deployed last; redeploy `rc` after testing a `fix-*` branch there.
-- When `rc` has nothing of its own, bring it up to `main` with a fast-forward (`git merge --ff-only`), not a merge commit, so it doesn't show as ahead of `main`.
+- The test site shows whichever branch was deployed last; redeploy the branch being worked on after testing another one there.
+- When `develop` has nothing of its own, bring it up to `main` with a fast-forward (`git merge --ff-only`), not a merge commit, so it doesn't show as ahead of `main`.
+- Deleting a branch on GitHub is refused from Claude's cloud sessions: ask the user to delete it.
 
 ### Versioning
 
 `APP_VERSION` in `js/version.js` is `"MAJOR.MINOR"`. The site is public since 1.0 (2026-11-27).
 
-- **MINOR** +1 for every release, new features included, until the user says otherwise: raised on `rc` just before merging into `main` for features, on the `fix-*` branch for small changes: `"1.3"` → `"1.4"`.
+- **MINOR** +1 for every release, new features included, until the user says otherwise: raised on `develop` just before merging it into `main`, or on the `fix-*` branch for an urgent fix: `"1.3"` → `"1.4"`.
 - **MAJOR** is raised only when the user asks for it (MINOR back to 0: `"1.9"` → `"2.0"`). Visitor statistics shipped as 1.3 this way (2026-11-27).
 - A change that doesn't touch the site (README, CLAUDE.md, comments only) doesn't change the version, so open pages aren't offered a pointless reload.
-- Feature branches never change the version, so it only conflicts when it really changed on `main`.
+- Feature branches and commits on `develop` between releases never change the version, so it only conflicts when it really changed on `main`.
 - The update bar only offers a reload when the server's version is *higher* than the page's.
 - Before the launch, MAJOR stayed 0 and every release raised MINOR (0.1 to 0.7, after the earlier 4.x/5.0 numbers).
 
