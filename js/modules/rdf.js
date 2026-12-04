@@ -4,6 +4,7 @@
 // (2026-09-22 data increase); U and T from in-game cargo scans (corp sheet "Rampant Drone Science"), see below.
 import { nf0, isk, esc, store } from "../shared.js";   // store: only to clear what an earlier version saved
 import * as P from "../prices.js";
+import { leaveLink, linkUI, SHARE_BUTTON, LINK_NOTE } from "../links.js";
 
 const DATA_URL = new URL("../../data/rdf.json", import.meta.url);   // the hybrid drones the Fabricator drops
 const SIZES = { 5: "light", 10: "medium", 25: "heavy" };              // by packaged m³
@@ -79,9 +80,10 @@ export const waveGain = (m, n) => m * n;
 const TEMPLATE = `
   <div class="head">
     <div class="title-row"><h1>Rampant Drone Fabricator</h1><span class="tag">WIP</span>
-      <button class="btn-link" id="toNotes" type="button">Notes</button></div>
+      <button class="btn-link" id="toNotes" type="button">Notes</button>${SHARE_BUTTON}</div>
     <span class="sub">Rampancy Data Dump collected by the wave you stop at, and what it's worth</span>
   </div>
+  ${LINK_NOTE}
   <div class="layout">
     <aside class="side">
       <section class="panel" aria-labelledby="h-rdf-wh">
@@ -150,6 +152,7 @@ const TEMPLATE = `
 
 /* ---------- state ---------- */
 let S, $, DRONES = new Map(), loot = [], ignored = 0;   // DRONES: lower-case name -> {id, name, vol}; loot: pasted drones
+let link = null;                                         // linkUI(): Copy link and the shared-link note
 // Nothing is saved in the browser: every visit starts from these.
 function defaults() { return { cls: "C3", ships: {}, wave: 20, step: 5, open: true, dim: [] }; }
 const clampWave = v => Math.min(MAX_WAVE, Math.max(MIN_WAVE, Math.round(+v) || MIN_WAVE));
@@ -160,6 +163,27 @@ const pilots = () => shipsOnGrid();   // 0 with no ships: per pilot shows 0 in t
 const share = n => n * (n + 1) / (MAX_WAVE * (MAX_WAVE + 1));
 const pct = x => (x * 100).toFixed(1) + "%";
 const m = () => baseData(S.cls, threatOf(rampancy()));
+const touched = () => leaveLink("rdf");   // the page no longer shows what a shared link held
+
+/* ---------- shared links ----------
+   State in a link: { v: 1, cls, ships: {id: count}, wave, step, dim: [Nanoswarm names], drones: [[typeID, quantity]],
+   m: market, b: price basis }. Read field by field: anything missing or unknown falls back to the defaults, so
+   fields added later (e.g. which Nanoswarms were destroyed or skipped) only need a default here, and old links
+   keep opening. Raise v only when an existing field changes its meaning, and keep reading the older v. */
+const linkState = () => ({ v: 1, cls: S.cls, ships: { ...S.ships }, wave: S.wave, step: S.step, dim: [...S.dim],
+  drones: loot.map(d => [d.id, d.qty]), m: P.hub(), b: P.basis() });
+function stateFrom(st) {
+  const d = defaults();
+  if (st.cls in CLASS_UNIT) d.cls = st.cls;
+  for (const [id] of SHIPS) { const n = Math.floor(+st.ships?.[id] || 0); if (n > 0) d.ships[id] = Math.min(n, 9999); }
+  if (+st.wave) d.wave = clampWave(st.wave);
+  if (st.step === 1 || st.step === 5) d.step = st.step;
+  if (Array.isArray(st.dim)) d.dim = st.dim.filter(n => SWARMS.some(x => x[0] === n));
+  return d;
+}
+// The drones as cargo list-view lines (name, quantity), so the paste box reads like a normal paste.
+const dronesText = list => (Array.isArray(list) ? list : []).map(([id, q]) => [[...DRONES.values()].find(d => d.id === +id), q])
+  .filter(([d, q]) => d && q > 0).map(([d, q]) => `${d.name}\t${Math.floor(q)}`).join("\n");
 
 /* ---------- pasted loot: hybrid drones only ---------- */
 const cleanTxt = t => t.replace(/[\u00a0\u202f\u2009]/g, " ").trim();
@@ -236,7 +260,7 @@ function renderSwarms() {
   $("#swarmReset").disabled = !dim.size;
 }
 function toggleSwarm(n) {
-  S.dim = S.dim.includes(n) ? S.dim.filter(x => x !== n) : [...S.dim, n];
+  S.dim = S.dim.includes(n) ? S.dim.filter(x => x !== n) : [...S.dim, n]; touched();
   renderSwarms();
   $(`#swarmRows tr[data-swarm="${CSS.escape(n)}"]`)?.focus();
 }
@@ -271,7 +295,7 @@ function renderTable() {
 
 // Select a wave from the table: highlight its row and update the tiles above (the table itself stays as it is).
 function selectWave(w) {
-  S.wave = clampWave(w);
+  S.wave = clampWave(w); touched();
   $("#waveTable").querySelectorAll("tr[data-wave]").forEach(tr => {
     const on = +tr.dataset.wave === S.wave;
     tr.classList.toggle("cur", on); tr.setAttribute("aria-selected", on);
@@ -312,6 +336,12 @@ export async function mount(el) {
   $ = sel => el.querySelector(sel);
   S = defaults();
   store.remove(OLD_KEY);
+  link = linkUI(el, "rdf", {
+    getState: linkState,
+    apply: st => { S = stateFrom(st); fill(); $("#lootPaste").value = dronesText(st.drones); onPaste(); },
+    what: "the sender's wormhole, ships, wave, Nanoswarms and drones, at today's prices.",
+    button: ["Start over", () => { S = defaults(); fill(); link.close(); touched(); }],
+  });
   try {
     const r = await fetch(DATA_URL);
     for (const [id, name, vol] of (await r.json()).drones) DRONES.set(name.toLowerCase(), { id, name, vol });
@@ -326,19 +356,19 @@ export async function mount(el) {
 
   $("#cls").addEventListener("click", e => {
     const b = e.target.closest("[data-cls]"); if (!b) return;
-    S.cls = b.dataset.cls; render();
+    S.cls = b.dataset.cls; touched(); render();
   });
   $("#step").addEventListener("click", e => {
     const b = e.target.closest("[data-step]"); if (!b) return;
-    S.step = +b.dataset.step; render();
+    S.step = +b.dataset.step; touched(); render();
   });
   $("#ships").addEventListener("input", e => {
     const i = e.target.closest("[data-ship]"); if (!i) return;
     const v = Math.max(0, Math.floor(+i.value || 0));
     if (v) S.ships[i.dataset.ship] = v; else delete S.ships[i.dataset.ship];
-    render();
+    touched(); render();
   });
-  $("#clearShips").addEventListener("click", () => { S.ships = {}; fill(); });
+  $("#clearShips").addEventListener("click", () => { S.ships = {}; touched(); fill(); });
 
   // Click a row (or Enter / Space on it) to select that wave.
   $("#waveTable").addEventListener("click", e => {
@@ -355,8 +385,8 @@ export async function mount(el) {
     f.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
     f.focus({ preventScroll: true });
   });
-  $("#lootPaste").addEventListener("input", onPaste);
-  $("#lootClear").addEventListener("click", () => { $("#lootPaste").value = ""; onPaste(); $("#lootPaste").focus(); });
+  $("#lootPaste").addEventListener("input", () => { touched(); onPaste(); });
+  $("#lootClear").addEventListener("click", () => { $("#lootPaste").value = ""; touched(); onPaste(); $("#lootPaste").focus(); });
   $("#swarmRows").addEventListener("click", e => {
     const tr = e.target.closest("tr[data-swarm]"); if (tr) toggleSwarm(tr.dataset.swarm);
   });
@@ -364,7 +394,7 @@ export async function mount(el) {
     const tr = e.target.closest("tr[data-swarm]"); if (!tr) return;
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleSwarm(tr.dataset.swarm); }
   });
-  $("#swarmReset").addEventListener("click", () => { S.dim = []; renderSwarms(); });
+  $("#swarmReset").addEventListener("click", () => { S.dim = []; touched(); renderSwarms(); });
 
   fill();
 }
@@ -373,3 +403,4 @@ export async function mount(el) {
 export const unsavedNote = () => [shipsOnGrid() ? "the RDF fleet" : "", loot.length ? "the pasted RDF loot" : ""].filter(Boolean).join(" and ") || null;
 
 export function reset() { S = defaults(); if ($) fill(); }
+export function openLink(id) { return link?.open(id); }

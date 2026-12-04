@@ -4,7 +4,7 @@
 // service (js/prices.js, market and basis chosen in Settings); CCP's adjusted prices for the tax from prices.php.
 import { nf2, nf0, r2, isk, esc, showTip, hideTip, store, takeFor } from "../shared.js";
 import * as P from "../prices.js";
-import { createLink, readLink, leaveLink, copyText } from "../links.js";
+import { leaveLink, linkUI, SHARE_BUTTON, LINK_NOTE } from "../links.js";
 
 const KEY = "eveTools.reprocessing.v1";
 const SDE_URL = new URL("../../sde.php?set=reprocessing", import.meta.url);
@@ -16,15 +16,10 @@ const NPC = "npc", OTHER = "other";        // structure choices besides the SDE'
 
 const TEMPLATE = `
   <div class="head">
-    <div class="title-row"><h1>Reprocessing</h1>
-      <button class="btn" id="share" type="button" title="Save these settings and items on the server and copy a link to them">Copy link</button>
-      <span class="msg share-msg" id="shareMsg" role="status"></span></div>
+    <div class="title-row"><h1>Reprocessing</h1>${SHARE_BUTTON}</div>
     <span class="sub">What your items reprocess into and whether that beats selling them</span>
   </div>
-  <div class="shared-note" id="sharedNote" hidden>
-    <p id="sharedText"></p>
-    <button class="btn" id="mine" type="button" hidden>Recalculate with my settings</button>
-  </div>
+  ${LINK_NOTE}
   <div class="layout">
     <aside class="side">
       <section class="panel" aria-labelledby="h-rp-where">
@@ -83,7 +78,7 @@ const TEMPLATE = `
 /* ---------- state ---------- */
 let D, S, $, items = null, adjusted = {}, adjustedAt = 0;
 let pasteText = "", refill = null, source = "";   // refill: re-read the settings into the page (after Settings → reset); source: where a sent paste came from
-let shared = null, openLinkIn = null;   // shared: the page shows a shared link's settings (not saved here); openLinkIn: mount's link opener
+let shared = false, link = null;   // shared: the page shows a shared link's settings (not saved here); link: linkUI()
 
 function defaults() {
   return { structure: "35835", sec: "high", rigs: { ore: 0, moon: 0, ice: 0 }, tax: 0, npcTax: 5, stationYield: 50,
@@ -303,45 +298,21 @@ export async function mount(el) {
   $("paste").addEventListener("input", e => { pasteText = e.target.value; source = ""; leaveLink("reprocessing"); });
 
   /* ----- shared links: Copy link saves the settings and the calculated items; a link shows them without saving ----- */
-  const shareMsg = (html, cls = "") => { $("shareMsg").className = "msg share-msg " + cls; $("shareMsg").innerHTML = html; };
-  $("share").addEventListener("click", async () => {
-    const b = $("share"); b.disabled = true; shareMsg("Creating the link…");
-    const state = { v: 1, s: { structure: S.structure, sec: S.sec, rigs: S.rigs, tax: S.tax, npcTax: S.npcTax,
+  const endShared = () => { shared = false; link.close(); };
+  link = linkUI(el, "reprocessing", {
+    getState: () => [{ v: 1, s: { structure: S.structure, sec: S.sec, rigs: S.rigs, tax: S.tax, npcTax: S.npcTax,
       stationYield: S.stationYield, skills: Object.fromEntries(Object.entries(S.skills).filter(([, l]) => +l)), implant: S.implant },
       items: items ? items.list.map(e => e.estQty === e.qty && e.est > 0 ? [+e.id, e.qty, r2(e.est)] : [+e.id, e.qty]) : [],
-      m: P.hub(), b: P.basis() };
-    try {
-      const url = await createLink("reprocessing", state);
-      if (await copyText(url)) shareMsg(`Link copied${items ? "" : " (settings only: no items calculated)"}.`, "ok");
-      else { shareMsg(`Copy this link: <input type="text" readonly class="mono" value="${esc(url)}">`); $("shareMsg").querySelector("input").select(); }
-    } catch (e) { shareMsg(esc(e.message), "err"); }
-    b.disabled = false;
+      m: P.hub(), b: P.basis() }, items ? "" : " (settings only: no items calculated)"],
+    apply: st => {
+      shared = true;
+      S = settingsFrom(st.s); fill(); renderYields();
+      $("paste").value = pasteText = itemsText(st.items); source = "";
+      if (pasteText) $("calc").click(); else { items = null; $("pasteErr").hidden = true; render(); }
+    },
+    what: "the sender's settings and items, at today's prices. Your own saved settings are unchanged.",
+    button: ["Recalculate with my settings", () => { S = own(); endShared(); leaveLink("reprocessing"); fill(); renderYields(); render(); }],
   });
-
-  function endShared() { shared = null; $("sharedNote").hidden = true; }
-  $("mine").addEventListener("click", () => {
-    S = own(); endShared(); leaveLink("reprocessing");
-    fill(); renderYields(); render();
-  });
-  openLinkIn = async id => {
-    $("sharedNote").hidden = false; $("mine").hidden = true; $("sharedText").className = "";
-    $("sharedText").textContent = "Opening the shared link…";
-    let j;
-    try { j = await readLink(id, "reprocessing"); }
-    catch (e) { $("sharedText").className = "warn"; $("sharedText").textContent = `Couldn't open the shared link: ${e.message}`; leaveLink("reprocessing"); return; }
-    if (!j) { $("sharedNote").hidden = true; return; }      // another tool's link: that tool opens it
-    await P.ready;                                            // market names for the note
-    const st = j.state || {};
-    shared = { at: j.createdAt * 1000, m: st.m, b: st.b };
-    S = settingsFrom(st.s); fill(); renderYields();
-    $("paste").value = pasteText = itemsText(st.items); source = "";
-    if (pasteText) $("calc").click(); else { items = null; $("pasteErr").hidden = true; render(); }
-    const when = new Date(shared.at).toLocaleString([], { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    const market = st.m && (st.m !== P.hub() || st.b !== P.basis()) && P.BASES[st.b]
-      ? ` The sender used ${esc(P.hubName(st.m))} prices (${esc(P.BASES[st.b].toLowerCase())}); you see ${esc(P.hubName())} (${esc(P.basisName().toLowerCase())}), set in Settings.` : "";
-    $("sharedText").innerHTML = `<b>Opened from a shared link</b> (${esc(when)}): the sender's settings and items, at today's prices. Your own saved settings are unchanged.${market}`;
-    $("mine").hidden = false;
-  };
 
   /* ----- results ----- */
   function render() {
@@ -393,5 +364,5 @@ export async function mount(el) {
 }
 
 export function reset() { refill?.(); }
-export function openLink(id) { return openLinkIn?.(id); }
+export function openLink(id) { return link?.open(id); }
 export function unsavedNote() { return pasteText.trim() ? "pasted items" : null; }

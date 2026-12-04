@@ -1,5 +1,9 @@
 // Shared links: a tool's inputs and settings saved on the server (link.php, MySQL) under a short code.
 // A link is <page>#<tool>/<id>; app.js opens the tool and calls its openLink(id).
+// A tool puts SHARE_BUTTON next to its title and LINK_NOTE under its head, then wires both with linkUI().
+import { esc } from "./shared.js";
+import * as P from "./prices.js";
+
 const LINK_URL = new URL("../link.php", import.meta.url);
 
 async function call(url, opts) {
@@ -34,4 +38,52 @@ export function leaveLink(tool) {
 /** Copy to the clipboard; false when the browser doesn't allow it. */
 export async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch (_) { return false; }
+}
+
+/* ---------- page parts ---------- */
+export const SHARE_BUTTON = `<button class="btn" data-share type="button" title="Save what's on this page on the server and copy a link to it">Copy link</button>
+  <span class="msg share-msg" data-share-msg role="status"></span>`;
+export const LINK_NOTE = `<div class="shared-note" data-link-note hidden><p></p><button class="btn" type="button" hidden></button></div>`;
+
+/** Wire a tool's Copy link button and shared-link note (inside `el`).
+ *  getState() -> the state to share, or [state, " (extra words for 'Link copied')"]
+ *  apply(state) -> show a link's state (may be async); return false if it couldn't be used
+ *  what: the note's text after "Opened from a shared link (date): "
+ *  button: [label, onClick] for the note's button (onClick should end with close())
+ *  Returns { open(id), close(), shown() }. State should carry m/b (market, basis) for the market note. */
+export function linkUI(el, tool, { getState, apply, what, button }) {
+  const btn = el.querySelector("[data-share]"), msg = el.querySelector("[data-share-msg]");
+  const note = el.querySelector("[data-link-note]"), text = note.querySelector("p"), nb = note.querySelector("button");
+  const say = (html, cls = "") => { msg.className = "msg share-msg " + cls; msg.innerHTML = html; };
+  btn.addEventListener("click", async () => {
+    btn.disabled = true; say("Creating the link…");
+    try {
+      let s = getState(), extra = "";
+      if (Array.isArray(s)) [s, extra] = s;
+      const url = await createLink(tool, s);
+      if (await copyText(url)) say(`Link copied${esc(extra)}.`, "ok");
+      else { say(`Copy this link: <input type="text" readonly class="mono" value="${esc(url)}">`); msg.querySelector("input").select(); }
+    } catch (e) { say(esc(e.message), "err"); }
+    btn.disabled = false;
+  });
+  nb.textContent = button[0];
+  nb.addEventListener("click", button[1]);
+
+  const close = () => { note.hidden = true; };
+  async function open(id) {
+    note.hidden = false; nb.hidden = true; text.className = ""; text.textContent = "Opening the shared link…";
+    let j;
+    try { j = await readLink(id, tool); }
+    catch (e) { text.className = "warn"; text.textContent = `Couldn't open the shared link: ${e.message}`; leaveLink(tool); return; }
+    if (!j) { close(); return; }                  // another tool's link: that tool opens it
+    await P.ready;                                // market names for the note
+    const st = j.state || {};
+    if (await apply(st) === false) { text.className = "warn"; text.textContent = "Couldn't open the shared link: this page can't read it."; leaveLink(tool); return; }
+    const when = new Date(j.createdAt * 1000).toLocaleString([], { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    const market = st.m && (st.m !== P.hub() || st.b !== P.basis()) && P.BASES[st.b]
+      ? ` The sender used ${esc(P.hubName(st.m))} prices (${esc(P.BASES[st.b].toLowerCase())}); you see ${esc(P.hubName())} (${esc(P.basisName().toLowerCase())}), set in Settings.` : "";
+    text.innerHTML = `<b>Opened from a shared link</b> (${esc(when)}): ${what}${market}`;
+    nb.hidden = false;
+  }
+  return { open, close, shown: () => !note.hidden };
 }
