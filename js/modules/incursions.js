@@ -1,6 +1,7 @@
 // Incursion ISK/h Calculator module — ISK/h from the in-game wallet journal.
 // Logic rewritten from tla-waitlist frontend/src/Pages/ISKh.js (MIT, github.com/luna-duclos/tla-waitlist).
 import { isk, esc, store } from "../shared.js";
+import { createLink, copyText, leaveLink, linkUI, SHARE_BUTTON, LINK_NOTE } from "../links.js";
 
 const OLD_KEY = "eveTools.incursions.v2";   // earlier versions saved the pasted journal here; removed on load
 
@@ -86,11 +87,27 @@ function tlaText(s) {
   return L.join("\n");
 }
 
+/* ---------- shared links ----------
+   State in a link: { v: 1, payouts: [[unix seconds, ISK], ...] }: only the payouts found in the journal (the rest of
+   each line, e.g. character names in the description, stays out). Read field by field, so fields added later keep old
+   links working. Opening one rebuilds the journal as payout lines parseWallet reads, so the result is the same. */
+const linkState = d => ({ v: 1, payouts: d.raw.map(r => [r.time, r.isk]) });
+function journalFrom(st) {
+  const two = n => String(n).padStart(2, "0");
+  return (Array.isArray(st.payouts) ? st.payouts : []).filter(p => Array.isArray(p) && +p[0] > 0 && +p[1] > 0).slice(0, 5000)
+    .map(([t, v]) => {
+      const d = new Date(t * 1000);
+      return `${d.getUTCFullYear()}.${two(d.getUTCMonth() + 1)}.${two(d.getUTCDate())} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}:${two(d.getUTCSeconds())}`
+        + `\tCorporate Reward Payout\t${Math.round(v).toLocaleString("en-US")}.00 ISK\t\tCONCORD reward (shared link)`;
+    }).join("\n");
+}
+
 const TEMPLATE = `
   <div class="head">
-    <h1>Incursion ISK/h Calculator</h1>
+    <div class="title-row"><h1>Incursion ISK/h Calculator</h1>${SHARE_BUTTON}</div>
     <span class="sub">From your wallet journal. Based on the TLA Incursion calculator (<a href="https://github.com/luna-duclos/tla-waitlist" style="color:var(--accent)">source, MIT</a>)</span>
   </div>
+  ${LINK_NOTE}
   <div class="layout">
     <aside class="side">
       <section class="panel" aria-labelledby="h-wallet">
@@ -121,7 +138,7 @@ const TEMPLATE = `
     <p class="credit">Calculation logic ported from the <b>TLA waitlist</b> (<span class="url">github.com/luna-duclos/tla-waitlist</span>, MIT licence)</p>
   </footer>`;
 
-let $, update;
+let $, update, current = null, link = null;   // current: the parsed journal (null when nothing usable is pasted)
 
 export function mount(el) {
   el.innerHTML = TEMPLATE;
@@ -150,10 +167,17 @@ export function mount(el) {
         <div><dt>ISK per site</dt><dd>${fmtN(Math.round(s.isk / s.sites))}</dd></div>
       </dl>
       <div class="toolbar"><button class="btn btn-primary" id="btnCopyTla" type="button">Copy results (TLA format)</button><span class="msg" id="copyStatus" role="status"></span></div>`;
+    // The results with a shared link to them as the last line; without the link if the server can't make one.
     $("btnCopyTla").addEventListener("click", async () => {
-      const st = $("copyStatus");
-      try { await navigator.clipboard.writeText(tlaText(s)); st.className = "msg ok"; st.textContent = "Copied"; }
-      catch (e) { st.className = "msg err"; st.textContent = "Copy blocked by the browser"; }
+      const st = $("copyStatus"), b = $("btnCopyTla");
+      let why = "";
+      const text = createLink("incursions", linkState(d)).then(url => tlaText(s) + "\n" + url, e => { why = e.message; return tlaText(s); });
+      b.disabled = true; st.className = "msg"; st.textContent = "Copying…";
+      const ok = await copyText(text); await text;
+      b.disabled = false;
+      if (!ok) { st.className = "msg err"; st.textContent = "Copy blocked by the browser"; }
+      else if (why) { st.className = "msg err"; st.textContent = `Copied without a link: ${why}`; }
+      else { st.className = "msg ok"; st.textContent = "Copied with a link"; }
     });
   }
 
@@ -177,18 +201,28 @@ export function mount(el) {
   $("incRef").innerHTML = rows;
 
   update = () => {
-    const d = parseWallet(wallet.value), n = d ? d.raw.length : 0, st = $("parseStatus");
+    const d = current = parseWallet(wallet.value), n = d ? d.raw.length : 0, st = $("parseStatus");
     st.className = "msg";
     st.textContent = d ? `${n} payout line${n === 1 ? "" : "s"} found` : (wallet.value.trim() ? "No usable payouts yet" : "");
     renderResult(d); renderLog(d);
   };
-  wallet.addEventListener("input", update);   // the pasted journal is kept only while the page is open, never saved
-  $("btnClear").addEventListener("click", () => { wallet.value = ""; update(); wallet.focus(); });
+  // The pasted journal is kept only while the page is open, never saved.
+  wallet.addEventListener("input", () => { leaveLink("incursions"); update(); });
+  $("btnClear").addEventListener("click", () => { wallet.value = ""; leaveLink("incursions"); update(); wallet.focus(); });
+
+  link = linkUI(el, "incursions", {
+    getState: () => current ? linkState(current) : [null, "Paste your wallet journal first."],
+    apply: st => { wallet.value = journalFrom(st); update(); },
+    what: "the sender's incursion payouts.",
+    buttons: [["Cancel", () => { wallet.value = ""; update(); link.close(); leaveLink("incursions"); }]],   // saves nothing: back to an empty page
+  });
 
   store.remove(OLD_KEY);
   wallet.value = "";
   update();
 }
+
+export function openLink(id) { return link?.open(id); }
 
 /** For the update bar: what would be lost by reloading the page now. */
 export function unsavedNote() {

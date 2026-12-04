@@ -10,7 +10,7 @@ EVE Tools answers the "is it worth it?" questions that come up while you play: w
 
 **Reprocessing.** Paste items from your hangar (ore, ice, modules, ships) and see what they reprocess into, what that's worth, the tax, and whether reprocessing beats selling them as they are. Set your structure, rigs, skills and implant to match your own setup. **Copy link** gives you a short link to send to someone: it opens with your settings and items.
 
-**Incursions.** Paste your wallet journal to see what your incursion fleet really earns per hour, with the sites you ran and the LP you got.
+**Incursions.** Paste your wallet journal to see what your incursion fleet really earns per hour, with the sites you ran and the LP you got. **Copy results (TLA format)** adds a link to your results at the end, so others can open them.
 
 **RDF** *(WIP)*. For the Rampant Drone Fabricator in wormholes: pick the wormhole class, enter the ships on grid, and see how much Fabricator data you'll have after each wave, what it's worth and each pilot's share. Paste your cargo to add the drones you looted. **Copy link** shares the whole setup with your fleet. The Notes at the bottom of the page say which numbers are confirmed in game.
 
@@ -19,7 +19,7 @@ EVE Tools answers the "is it worth it?" questions that come up while you play: w
 - **Market prices** are kept up to date automatically; new market data arrives about every 30 minutes. Choose the market hub and the price type (for example Jita sell or buy orders) once in **Settings**, and every tool uses them. The top bar shows when prices were last updated.
 - **Game data** such as what items reprocess into is updated automatically when a new version of EVE comes out.
 - **Your settings** are remembered in your browser, so a tool opens the way you left it. What you paste stays in your browser: the server is only asked for the prices it needs, unless you share it with **Copy link**. RDF doesn't remember anything and starts fresh every time.
-- **Shared links** (Mining calc, Reprocessing and RDF for now) save the settings and items on the server under a short code. Opening one shows the sender's setup without changing your own saved settings, and **Recalculate with my settings** switches back to yours. Links are deleted after 90 days without being opened.
+- **Shared links** in every tool save the settings and items on the server under a short code. Opening one shows the sender's setup without changing your own saved settings, and **Recalculate with my settings** switches back to yours. Links are deleted after 90 days without being opened.
 - **Light and dark theme** follow your system, or you can pick one in Settings.
 - When a new version of the site is available, a bar at the top offers to reload the page.
 

@@ -35,9 +35,17 @@ export function leaveLink(tool) {
   if (location.hash.startsWith(`#${tool}/`)) history.replaceState(null, "", `#${tool}`);
 }
 
-/** Copy to the clipboard; false when the browser doesn't allow it. */
+/** Copy to the clipboard; false when the browser doesn't allow it. `text` may be a promise (e.g. text that needs a
+ *  link from the server): the copy is started right away, while the click still counts (Safari refuses a copy
+ *  started after waiting for the server), and fills in once the text is ready. */
 export async function copyText(text) {
-  try { await navigator.clipboard.writeText(text); return true; } catch (_) { return false; }
+  if (typeof text !== "string" && window.ClipboardItem && navigator.clipboard?.write) {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": Promise.resolve(text).then(t => new Blob([t], { type: "text/plain" })) })]);
+      return true;
+    } catch (_) { /* try the plain way below */ }
+  }
+  try { await navigator.clipboard.writeText(await text); return true; } catch (_) { return false; }
 }
 
 /* ---------- page parts ---------- */
@@ -46,7 +54,7 @@ export const SHARE_BUTTON = `<button class="btn" data-share type="button" title=
 export const LINK_NOTE = `<div class="shared-note" data-link-note hidden><p></p><div class="note-btns" hidden></div></div>`;
 
 /** Wire a tool's Copy link button and shared-link note (inside `el`).
- *  getState() -> the state to share, or [state, " (extra words for 'Link copied')"]
+ *  getState() -> the state to share, or [state, " (extra words for 'Link copied')"], or [null, "why there's nothing to share"]
  *  apply(state) -> show a link's state (may be async); return false if it couldn't be used
  *  what: the note's text after "Opened from a shared link (date): "
  *  buttons: [[label, onClick], ...] for the note (each onClick should end with close()); the usual pair is
@@ -57,12 +65,13 @@ export function linkUI(el, tool, { getState, apply, what, buttons }) {
   const note = el.querySelector("[data-link-note]"), text = note.querySelector("p"), nb = note.querySelector(".note-btns");
   const say = (html, cls = "") => { msg.className = "msg share-msg " + cls; msg.innerHTML = html; };
   btn.addEventListener("click", async () => {
+    let s = getState(), extra = "";
+    if (Array.isArray(s)) [s, extra] = s;
+    if (!s) { say(esc(extra), "err"); return; }
     btn.disabled = true; say("Creating the link…");
     try {
-      let s = getState(), extra = "";
-      if (Array.isArray(s)) [s, extra] = s;
-      const url = await createLink(tool, s);
-      if (await copyText(url)) say(`Link copied${esc(extra)}.`, "ok");
+      const urlP = createLink(tool, s), copied = copyText(urlP), url = await urlP;
+      if (await copied) say(`Link copied${esc(extra)}.`, "ok");
       else { say(`Copy this link: <input type="text" readonly class="mono" value="${esc(url)}">`); msg.querySelector("input").select(); }
     } catch (e) { say(esc(e.message), "err"); }
     btn.disabled = false;
