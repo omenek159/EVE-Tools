@@ -238,6 +238,9 @@ table.data tr.fam td{font-weight:600;background:var(--panel-2)}
 table.data tr.fam td:first-child{font-family:var(--f-display);font-size:16px;letter-spacing:.03em}
 table.data tr.grade td:first-child{padding-left:22px}
 table.data tr.total td{font-weight:600;border-top:2px solid var(--fg);border-bottom:none}
+table.data.sortable th{cursor:pointer;user-select:none;white-space:nowrap}
+table.data.sortable th:hover{color:var(--fg)}
+.isk-full{cursor:help;text-decoration:underline dotted var(--muted);text-underline-offset:3px}
 table.data tr.grade td.hname{padding:2px 8px 2px 16px}
 table.data tr.grade.solo td.hname{padding:2px 8px 2px 4px}
 .heat{display:block;padding:3px 6px;border-radius:3px;background:rgba(var(--heat),var(--h,0))}

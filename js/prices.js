@@ -71,6 +71,14 @@ export function price(id) {
   return (v == null || isNaN(v) || v <= 0) ? null : v;
 }
 
+/** Lowest sell and highest buy of an item on the current market, whatever the basis: {sell, buy}, each a
+ *  number or null (no orders / not loaded). For tools that show both sides (Appraisal). */
+export function quote(id) {
+  const c = current(), d = c && c.data[id];
+  const n = v => { const x = v == null || v === "" ? NaN : parseFloat(v); return x > 0 ? x : null; };
+  return { sell: n(d?.sell?.min), buy: n(d?.buy?.max) };
+}
+
 /**
  * Where prices stand, for status lines:
  * state "ok" | "old" (job late or prices > 6 h old) | "loading" | "err" | "none" (no prices and not loading)
@@ -91,9 +99,11 @@ export function want(ids) {
 
 async function request(since) {
   const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 20000);
-  const url = `${PRICES_URL}?market=${encodeURIComponent(S.hub)}&types=${[...wanted].join(",")}${since ? `&since=${since}` : ""}`;
+  // POST: the item list (over a thousand items once Reprocessing or Appraisal is open) is too long for a URL.
+  const body = new URLSearchParams({ market: S.hub, types: [...wanted].join(",") });
+  if (since) body.set("since", since);
   let r;
-  try { r = await fetch(url, { signal: ctl.signal, headers: { Accept: "application/json" }, cache: "no-store" }); }
+  try { r = await fetch(PRICES_URL, { method: "POST", body, signal: ctl.signal, headers: { Accept: "application/json" }, cache: "no-store" }); }
   finally { clearTimeout(to); }
   let json;
   try { json = await r.json(); }

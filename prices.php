@@ -3,6 +3,7 @@
  * EVE Tools: price and version endpoint (used by the Mining calculator and the app's update check).
  *
  * GET prices.php?market=station:60003760&types=1230,62516,...[&since=<unix seconds>]
+ * POST prices.php market=..&types=..[&since=..]  the same (js/prices.js posts: a long item list doesn't fit in a URL)
  * GET prices.php?version=1                     -> {"version":"2026.12.1"} only
  * POST prices.php beat=1&pv=..&tool=..&m=..     -> 204; a visitor statistics heartbeat from js/app.js (lib/usage.php)
  * GET prices.php?adjusted=1&types=34,35,...    -> {"version","fetchedAt","data":{typeID: adjusted price}}
@@ -14,8 +15,8 @@
  * may be out of date.
  *
  * Items asked for that the saved copy has never had (e.g. a module pasted into Reprocessing) are fetched from
- * Fuzzwork here, once, for this market only: only reprocessable items and materials from the SDE extract
- * (plus the hybrid drones in data/rdf.json),
+ * Fuzzwork here, once, for this market only: only items sold on the market (cache/sde/market.json), reprocessable
+ * items and materials from the SDE extract, and the hybrid drones in data/rdf.json,
  * at most NEW_MAX per request, one fetch per market at a time. They are added to the saved copy and to
  * cache/price_requests.json ({typeID: last asked}), so from then on the price job refreshes them with
  * everything else (every market), until nobody has asked for them for 30 days. If Fuzzwork doesn't answer,
@@ -38,9 +39,11 @@ const VERSION_FILE = __DIR__ . '/js/version.js';   // where the current APP_VERS
 const MARKETS_FILE = __DIR__ . '/data/markets.json';
 const REQUESTS_FILE = CACHE_DIR . '/price_requests.json';
 const SDE_FILE     = CACHE_DIR . '/sde/reprocessing.json';
+const MARKET_FILE  = CACHE_DIR . '/sde/market.json';
 const FUZZWORK     = 'https://market.fuzzwork.co.uk/aggregates/';
 const USER_AGENT   = 'EVE-Tools by omenek';
-const NEW_MAX      = 200;      // items fetched on demand per request
+const NEW_MAX      = 500;      // items fetched on demand per request (one Fuzzwork request)
+const TYPES_MAX    = 10000;    // items per request
 const TOUCH_AFTER  = 86400;    // refresh an item's "last asked" at most this often
 
 header('Content-Type: application/json; charset=utf-8');
@@ -119,13 +122,14 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['beat'])) {
 if (isset($_GET['version'])) { echo json_encode(['version' => pageVersion()]); exit; }
 
 // ---- validate input ----
-$typesRaw = $_GET['types'] ?? '';
-if (!preg_match('/^\d{1,9}(,\d{1,9}){0,1499}$/', $typesRaw)) fail(400, 'Bad item list.');
+$in = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' ? $_POST : $_GET;
+$typesRaw = (string)($in['types'] ?? '');
+if (!preg_match('/^\d{1,9}(,\d{1,9})*$/', $typesRaw) || substr_count($typesRaw, ',') >= TYPES_MAX) fail(400, 'Bad item list.');
 $types = array_map('intval', explode(',', $typesRaw));
-$since = isset($_GET['since']) ? (int)$_GET['since'] : 0;
+$since = isset($in['since']) ? (int)$in['since'] : 0;
 
 // ---- adjusted prices ----
-if (isset($_GET['adjusted'])) {
+if (isset($in['adjusted'])) {
     $a = readJson(CACHE_DIR . '/adjusted_prices.json');
     if (!$a || !isset($a['fetchedAt'], $a['data'])) fail(503, 'The server has no adjusted prices yet: its price job (cron/prices.php) hasn\'t run.');
     $out = ['version' => pageVersion(), 'fetchedAt' => $a['fetchedAt']];
@@ -135,7 +139,7 @@ if (isset($_GET['adjusted'])) {
 }
 
 // ---- market prices ----
-$market = $_GET['market'] ?? 'station:60003760';
+$market = (string)($in['market'] ?? 'station:60003760');
 $markets = readJson(MARKETS_FILE) ?? [];
 if (!isset($markets[$market])) fail(400, 'Unknown market.');
 
@@ -152,7 +156,7 @@ $asked = readJson(REQUESTS_FILE) ?? [];
 $touch = array_values(array_filter($types, function ($id) use ($asked) { return isset($asked[$id]) && time() - $asked[$id] > TOUCH_AFTER; }));
 if ($missing) {
     $sde = readJson(SDE_FILE) ?? [];
-    $known = ($sde['items'] ?? []) + ($sde['materials'] ?? []);
+    $known = ($sde['items'] ?? []) + ($sde['materials'] ?? []) + ((readJson(MARKET_FILE) ?? [])['types'] ?? []);
     foreach ((readJson(__DIR__ . '/data/rdf.json') ?? [])['drones'] ?? [] as $d) $known[(int)$d[0]] = true;   // RDF hybrid drones
     $missing = array_slice(array_values(array_filter($missing, function ($id) use ($known) { return isset($known[$id]); })), 0, NEW_MAX);
 }

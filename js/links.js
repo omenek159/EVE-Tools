@@ -59,7 +59,7 @@ export const LINK_NOTE = `<div class="shared-note" data-link-note hidden><p></p>
  *  what: the note's text after "Opened from a shared link (date): "
  *  buttons: [[label, onClick], ...] for the note (each onClick should end with close()); the usual pair is
  *    "Recalculate with my settings" (own settings, the link's inputs) and "Cancel" (the tool as normally opened)
- *  Returns { open(id), close(), shown() }. State should carry m/b (market, basis) for the market note. */
+ *  Returns { open(id), close(), shown() }. State should carry m/b (market, basis) for the market note (m alone: a tool that shows every basis). */
 export function linkUI(el, tool, { getState, apply, what, buttons }) {
   const btn = el.querySelector("[data-share]"), msg = el.querySelector("[data-share-msg]");
   const note = el.querySelector("[data-link-note]"), text = note.querySelector("p"), nb = note.querySelector(".note-btns");
@@ -93,7 +93,9 @@ export function linkUI(el, tool, { getState, apply, what, buttons }) {
     const st = j.state || {};
     if (await apply(st) === false) { text.className = "warn"; text.textContent = "Couldn't open the shared link: this page can't read it."; leaveLink(tool); return; }
     const when = new Date(j.createdAt * 1000).toLocaleString([], { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    const market = st.m && (st.m !== P.hub() || st.b !== P.basis()) && P.BASES[st.b]
+    // A state without b (a tool that shows every basis, e.g. Appraisal) names only the market.
+    const market = !st.m ? "" : !("b" in st) ? (st.m !== P.hub() ? ` The sender used ${esc(P.hubName(st.m))} prices; you see ${esc(P.hubName())}, set in Settings.` : "")
+      : (st.m !== P.hub() || st.b !== P.basis()) && P.BASES[st.b]
       ? ` The sender used ${esc(P.hubName(st.m))} prices (${esc(P.BASES[st.b].toLowerCase())}); you see ${esc(P.hubName())} (${esc(P.basisName().toLowerCase())}), set in Settings.` : "";
     text.innerHTML = `<b>Opened from a shared link</b> (${esc(when)}): ${what}${market}`;
     nb.hidden = false;
