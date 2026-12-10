@@ -2,7 +2,7 @@
 // Game data (materials per batch, batch sizes, skill/implant/structure/rig bonuses) comes from the server's SDE
 // extract (sde.php?set=reprocessing, kept current by cron/sde.php). Market prices come from the app's shared price
 // service (js/prices.js, market and basis chosen in Settings); CCP's adjusted prices for the tax from prices.php.
-import { nf2, nf0, r2, isk, esc, showTip, hideTip, store, takeFor } from "../shared.js";
+import { nf2, nf0, r2, isk, iskTip, esc, showTip, hideTip, store, takeFor } from "../shared.js";
 import * as P from "../prices.js";
 import { leaveLink, linkUI, SHARE_BUTTON, LINK_NOTE } from "../links.js";
 
@@ -328,10 +328,10 @@ export async function mount(el) {
     if (!items) return;
     const c = compute(), diff = c.net - c.inVal;
     const tile = (label, v, small = "", lead = false) => `<div class="tile${lead ? " lead" : ""}"><span>${label}</span><b>${v}</b>${small ? `<small>${small}</small>` : ""}</div>`;
-    $("tiles").innerHTML = tile("Items value", isk(c.inVal), "market, processed part")
-      + tile("Materials value", isk(c.outVal), esc(`${P.hubName()}, ${P.basisName().toLowerCase()}`))
-      + tile("Tax", isk(c.tax), `${nf2.format(taxRate() * 100)}% of adjusted value`)
-      + tile(diff >= 0 ? "Reprocessing gains" : "Reprocessing loses", isk(Math.abs(diff)), `materials − tax − items value`, true);
+    $("tiles").innerHTML = tile("Items value", iskTip(c.inVal), "market, processed part")
+      + tile("Materials value", iskTip(c.outVal), esc(`${P.hubName()}, ${P.basisName().toLowerCase()}`))
+      + tile("Tax", iskTip(c.tax), `${nf2.format(taxRate() * 100)}% of adjusted value`)
+      + tile(diff >= 0 ? "Reprocessing gains" : "Reprocessing loses", iskTip(Math.abs(diff)), `materials − tax − items value`, true);
 
     const w = [];
     if (items.skipped.size) w.push(`Not reprocessable or not recognised: ${[...items.skipped.keys()].slice(0, 12).map(esc).join(", ")}${items.skipped.size > 12 ? ` and ${items.skipped.size - 12} more` : ""}.`);
@@ -345,22 +345,23 @@ export async function mount(el) {
 
     const mats = [...c.mats.entries()].map(([id, q]) => ({ id, q, p: price(id) })).sort((a, b) => (b.q * (b.p || 0)) - (a.q * (a.p || 0)));
     $("matTable").innerHTML = `<thead><tr><th>Material</th><th>Amount</th><th>Unit price</th><th>Value</th></tr></thead><tbody>`
-      + mats.map(m => `<tr><td>${esc(D.materials[m.id]?.name || m.id)}</td><td>${nf0.format(m.q)}</td><td>${m.p == null ? "—" : nf2.format(m.p)}</td><td>${m.p == null ? "—" : isk(m.q * m.p)}</td></tr>`).join("")
-      + `<tr class="total"><td>Total</td><td></td><td></td><td>${isk(c.outVal)}</td></tr></tbody>`;
+      + mats.map(m => `<tr><td>${esc(D.materials[m.id]?.name || m.id)}</td><td>${nf0.format(m.q)}</td><td>${m.p == null ? "—" : nf2.format(m.p)}</td><td>${m.p == null ? "—" : iskTip(m.q * m.p)}</td></tr>`).join("")
+      + `<tr class="total"><td>Total</td><td></td><td></td><td>${iskTip(c.outVal)}</td></tr></tbody>`;
 
-    const rows = c.rows.slice().sort((a, b) => (b.val - b.tax) - (a.val - a.tax));
+    const net = r => r.val - r.tax;
+    const rows = c.rows.slice().sort((a, b) => net(b) - net(a));
     $("itemTable").innerHTML = `<thead><tr><th>Item</th><th>Quantity</th><th>Left</th><th>Yield</th><th>Items value</th><th>Materials − tax</th><th></th></tr></thead><tbody>`
       + rows.map(r => {
-        const net = r.val - r.tax, better = r.iv == null || !r.used ? "" : net >= r.iv
+        const n = net(r), better = r.iv == null || !r.used ? "" : n >= r.iv
           ? `<span class="pill ok">reprocess</span>` : `<span class="pill bad">sell</span>`;
         return `<tr data-id="${r.e.id}"><td>${esc(r.e.it.name)} <span class="muted cls">${CLASSES[r.e.it.class]}</span></td><td>${nf0.format(r.e.qty)}</td><td>${r.left ? nf0.format(r.left) : ""}</td>`
-          + `<td>${nf2.format(r.y * 100)}%</td><td>${r.iv == null ? "—" : isk(r.iv)}${r.ivSrc === "est" ? ' <span class="mkt" title="No market price: the game\'s estimated price from the paste">est.</span>' : ""}</td>`
-          + `<td><span class="val">${isk(net)}</span></td><td>${better}</td></tr>`;
+          + `<td>${nf2.format(r.y * 100)}%</td><td>${r.iv == null ? "—" : iskTip(r.iv)}${r.ivSrc === "est" ? ' <span class="mkt" title="No market price: the game\'s estimated price from the paste">est.</span>' : ""}</td>`
+          + `<td><span class="val">${isk(n)}</span></td><td>${better}</td></tr>`;
       }).join("") + `</tbody>`;
     $("itemTable").querySelectorAll("tr[data-id] .val").forEach(v => {
       const r = rows.find(x => x.e.id === v.closest("tr").dataset.id);
       v.addEventListener("mouseenter", () => showTip(v, `<b>${esc(r.e.it.name)}</b><br>${nf0.format(r.batches)} batch${r.batches === 1 ? "" : "es"} of ${nf0.format(r.e.it.portion)}<br>`
-        + r.out.map(([m, q]) => `${nf0.format(q)} ${esc(D.materials[m]?.name || m)}`).join("<br>") + `<br>Tax ${nf2.format(r.tax)} ISK`));
+        + r.out.map(([m, q]) => `${nf0.format(q)} ${esc(D.materials[m]?.name || m)}`).join("<br>") + `<br>Tax ${nf2.format(r.tax)} ISK<br>Materials − tax ${nf2.format(net(r))} ISK`));
       v.addEventListener("mouseleave", hideTip);
     });
   }

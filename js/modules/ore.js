@@ -1,6 +1,6 @@
 // Mining calculator module, menu "Mining calc" (ported from the standalone Ore Profit Calculator v26).
 // Prices come from the app's shared price service (js/prices.js: market and basis chosen in Settings).
-import { r2, nf2, nf0, isk, fullIsk, esc, showTip, hideTip, store, sendTo } from "../shared.js";
+import { r2, nf2, nf0, isk, iskTip, fullIsk, esc, showTip, hideTip, store, sendTo } from "../shared.js";
 import { leaveLink, linkUI, SHARE_BUTTON, LINK_NOTE } from "../links.js";
 import * as P from "../prices.js";
 
@@ -419,7 +419,7 @@ export async function mount(el) {
         const h = v == null || v <= 0 ? 0 : (0.04 + 0.5 * (v / gmax)).toFixed(3);
         gh += `<tr class="${hide ? "hidden" : ""}"><td class="name">${esc(c.name)}</td>
           <td class="n">${c.rp == null ? "—" : nf2.format(c.rp)}</td>
-          <td class="cellwrap"><span class="cell ${v == null || v <= 0 ? "none" : ""}" style="--h:${h}">${v == null || v <= 0 ? none : unit === "h" ? isk(v) : nf2.format(v)}</span></td></tr>`;
+          <td class="cellwrap"><span class="cell ${v == null || v <= 0 ? "none" : ""}" style="--h:${h}">${v == null || v <= 0 ? none : unit === "h" ? iskTip(v) : nf2.format(v)}</span></td></tr>`;
       }
     }
     $("gas").innerHTML = gh;
@@ -444,11 +444,11 @@ export async function mount(el) {
       <div class="grp"><span class="lbl">Compressed</span>
         <span>Unit price</span><span class="v">${fullIsk(c.cp)}</span>
         <span>ISK per mined m³</span><span class="v">${c.cM3 == null ? "—" : nf2.format(c.cM3)}</span>
-        <span>Income</span><span class="v">${c.cH == null ? "—" : isk(c.cH) + "/h"}</span></div>
+        <span>Income</span><span class="v">${c.cH == null ? "—" : nf0.format(c.cH) + " ISK/h"}</span></div>
       <div class="grp"><span class="lbl">Raw (uncompressed)</span>
         <span>Unit price</span><span class="v">${fullIsk(c.rp)}</span>
         <span>ISK per mined m³</span><span class="v">${c.rM3 == null ? "—" : nf2.format(c.rM3)}</span>
-        <span>Income</span><span class="v">${c.rH == null ? "—" : isk(c.rH) + "/h"}</span></div>
+        <span>Income</span><span class="v">${c.rH == null ? "—" : nf0.format(c.rH) + " ISK/h"}</span></div>
       ${diff == null ? "" : `<div class="cmp">Compressed vs raw: <span class="${diff >= 0 ? "up" : "down"}">${diff >= 0 ? "+" : ""}${diff.toFixed(1)}%</span></div>`}`);
   }
   const oresEl = $("ores");
@@ -475,7 +475,7 @@ export async function mount(el) {
       t.c += it.c || 0; t.r += it.r || 0; t.vol += it.vol; t.hold += it.hold; t.after += it.after; if (it.c == null) t.missC++;
     }
     t.gas = cargo.items.every(it => it.gas);
-    sumEl.innerHTML = `${cargo.items.length} stack${cargo.items.length === 1 ? "" : "s"} · <b>${isk(t.c)}</b>${cargo.items.some(it => it.gas) ? "" : " compressed"}`;
+    sumEl.innerHTML = `${cargo.items.length} stack${cargo.items.length === 1 ? "" : "s"} · <b>${iskTip(t.c)}</b>${cargo.items.some(it => it.gas) ? "" : " compressed"}`;
     const sk = [...cargo.skipped.entries()];
     outEl.innerHTML = `
       <div class="tablewrap"><table class="data" style="min-width:480px">
@@ -520,7 +520,7 @@ export async function mount(el) {
       give.push({ name: x.it.name, units, unit: x.unit, value, src: x.src }); left -= value;
     }
     const covered = give.reduce((a, g) => a + g.value, 0);
-    sum.innerHTML = (target <= 0 ? `${nf2.format(pct)}%` : `${nf2.format(pct)}% = ${isk(target)} · ` + give.map(g => `<b>${nf0.format(g.units)}</b> × ${esc(g.name)}`).join(" + "))
+    sum.innerHTML = (target <= 0 ? `${nf2.format(pct)}%` : `${nf2.format(pct)}% = ${iskTip(target)} · ` + give.map(g => `<b>${nf0.format(g.units)}</b> × ${esc(g.name)}`).join(" + "))
       + (marketUsed.length || unpriced.length ? ` · <span class="warnsum">⚠ market prices used</span>` : "");
     out.innerHTML = target <= 0 ? "" : `
       <div class="tablewrap"><table class="data give" style="min-width:480px">
@@ -601,7 +601,7 @@ export async function mount(el) {
     if (!belt) {
       out.hidden = true; out.innerHTML = "";
       scanSum.textContent = "paste results from the Mining scanner";
-      sessSum.innerHTML = cg ? `in hold <b>${isk(cg.c)}</b>` : "";
+      sessSum.innerHTML = cg ? `in hold <b>${iskTip(cg.c)}</b>` : "";
       sessOut.innerHTML = `${cg ? `<div class="tiles">${holdTile}</div>` : ""}<p class="note">Paste your Mining scanner results above and press Calculate belt value to set the session length and see the potential income.</p>`;
       return;
     }
@@ -647,13 +647,13 @@ export async function mount(el) {
     }
     const minedM3 = sess.vol, frac = tot.vol ? minedM3 / tot.vol : 0;
     const things = n => `${nf0.format(n)} ${hasOre ? (n === 1 ? "rock" : "rocks") : (n === 1 ? "cloud" : "clouds")}`;
-    scanSum.innerHTML = `${things(tot.rocks)} · <b>${isk(tot.c)}</b>${hasGas ? "" : " compressed"}`;
+    scanSum.innerHTML = `${things(tot.rocks)} · <b>${iskTip(tot.c)}</b>${hasGas ? "" : " compressed"}`;
     const end = cg ? { name: `Cargo at end of session`, vol: sess.vol + cg.vol, c: sess.c + cg.c, r: sess.r + cg.r, gas: tot.gas && cg.gas } : null;
-    sessSum.innerHTML = `${S.sess.unlimited ? `until the belt is empty (${dur(sessHours)})` : S.sess.mode === "end" && S.sess.end ? `until ${esc(S.sess.end)} (${dur(sessHours)})` : dur(sessHours)}${S.sess.best ? " · best ore first" : ""} · cargo <b>${isk(end ? end.c : sess.c)}</b>`;
-    const minedTile = `<div class="tile${cg ? "" : " lead"}"><span>ISK to be earned</span><b><span class="val" tabindex="0" data-key="${tipKey("sess", sess)}">${isk(sess.c)}</span></b><small>${isk(sessHours > 0 ? sess.c / sessHours : null)} ISK/h · ${nf2.format(minedM3 ? sess.c / minedM3 : avgM3)} ISK per m³</small></div>`;
+    sessSum.innerHTML = `${S.sess.unlimited ? `until the belt is empty (${dur(sessHours)})` : S.sess.mode === "end" && S.sess.end ? `until ${esc(S.sess.end)} (${dur(sessHours)})` : dur(sessHours)}${S.sess.best ? " · best ore first" : ""} · cargo <b>${iskTip(end ? end.c : sess.c)}</b>`;
+    const minedTile = `<div class="tile${cg ? "" : " lead"}"><span>ISK to be earned</span><b><span class="val" tabindex="0" data-key="${tipKey("sess", sess)}">${isk(sess.c)}</span></b><small>${iskTip(sessHours > 0 ? sess.c / sessHours : null)} ISK/h · ${nf2.format(minedM3 ? sess.c / minedM3 : avgM3)} ISK per m³</small></div>`;
     sessOut.innerHTML = `
       <div class="tiles">
-        ${cg ? `<div class="tile lead"><span>Cargo at end of session</span><b><span class="val" tabindex="0" data-key="${tipKey("end", end)}">${isk(end.c)}</span></b><small>in hold ${isk(cg.c)} + to be earned ${isk(sess.c)}</small></div>` : ""}
+        ${cg ? `<div class="tile lead"><span>Cargo at end of session</span><b><span class="val" tabindex="0" data-key="${tipKey("end", end)}">${isk(end.c)}</span></b><small>in hold ${iskTip(cg.c)} + to be earned ${iskTip(sess.c)}</small></div>` : ""}
         ${minedTile}
         ${holdTile}
         <div class="tile"><span>${hasOre && hasGas ? "Ore and gas to be mined" : hasGas ? "Gas to be mined" : "Ore to be mined"}</span><b>${nf0.format(minedM3)}</b><small>m³ · ${(frac * 100).toFixed(1)}% of the ${hasOre ? "belt" : "site"}</small></div>
@@ -692,7 +692,7 @@ export async function mount(el) {
       gs.forEach((x, i) => rows += row("grade", x.name, x, tipKey(`g${fi}_${i}`, x)));
     });
     const rockRows = rocks.map((k, i) => `<tr><td>${esc(k.ore.name)}</td><td>${nf0.format(k.units)}</td><td>${nf0.format(k.vol)}</td><td>${distTxt(k.dist)}</td>
-      <td><span class="val" tabindex="0" data-key="${tipKey("r" + i, { name: k.ore.name + (k.gas ? " (one cloud)" : " (one rock)"), vol: k.vol, c: k.c, r: k.r, gas: k.gas })}">${isk(k.c)}</span></td><td>${isk(k.scanIsk)}</td></tr>`).join("");
+      <td><span class="val" tabindex="0" data-key="${tipKey("r" + i, { name: k.ore.name + (k.gas ? " (one cloud)" : " (one rock)"), vol: k.vol, c: k.c, r: k.r, gas: k.gas })}">${isk(k.c)}</span></td><td>${iskTip(k.scanIsk)}</td></tr>`).join("");
     const unk = [...unknown.entries()];
     out.hidden = false;
     out.innerHTML = `
@@ -702,7 +702,7 @@ export async function mount(el) {
         <div class="tile lead"><span>${hasGas && !hasOre ? "Site value" : hasGas ? "Belt value" : "Belt value, compressed"}</span><b><span class="val" tabindex="0" data-key="${tipKey("tot", { name: "Whole belt", ...tot })}">${isk(tot.c)}</span></b><small>${nf2.format(avgM3)} ISK per m³</small></div>
         <div class="tile"><span>Total volume</span><b>${nf0.format(tot.vol)}</b><small>m³ · ${things(tot.rocks)}, avg ${nf0.format(tot.vol / tot.rocks)} m³</small></div>
         <div class="tile"><span>Time to clear</span><b>${dur(clearH)}</b><small>at ${yieldTxt}</small></div>
-        <div class="tile"><span>Scanner estimate</span><b>${isk(tot.scan)}</b><small>the game's own valuation</small></div>
+        <div class="tile"><span>Scanner estimate</span><b>${iskTip(tot.scan)}</b><small>the game's own valuation</small></div>
       </div>
       ${P.status().at ? "" : `<p class="warn">No prices loaded yet, so values show as 0.</p>`}
       ${tot.missC ? `<p class="warn">${tot.missC} rock${tot.missC > 1 ? "s have" : " has"} no price on this market and count as 0.</p>` : ""}
@@ -710,7 +710,7 @@ export async function mount(el) {
       <details class="sub-fold" id="byOre"${byOpen ? " open" : ""}><summary>Value by ore and grade</summary>
         <div class="tablewrap" style="margin-top:8px"><table class="data">
           <thead><tr><th>Ore</th><th>Rocks</th><th>Units</th><th>ISK / m³</th><th>Value</th><th>Share of belt</th></tr></thead>
-          <tbody>${rows}<tr class="total"><td>Total</td><td>${nf0.format(tot.rocks)}</td><td>${nf0.format(tot.units)}</td><td>${nf2.format(avgM3)}</td><td>${isk(tot.c)}</td><td>100%</td></tr></tbody>
+          <tbody>${rows}<tr class="total"><td>Total</td><td>${nf0.format(tot.rocks)}</td><td>${nf0.format(tot.units)}</td><td>${nf2.format(avgM3)}</td><td>${iskTip(tot.c)}</td><td>100%</td></tr></tbody>
         </table></div>
       </details>
       <details class="sub-fold" id="rockList"${rocksOpen ? " open" : ""}><summary>All rocks (${rocks.length})</summary>

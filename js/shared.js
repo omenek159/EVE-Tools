@@ -14,6 +14,8 @@ export function isk(v) {
   return nf2.format(v);
 }
 export const fullIsk = v => v == null ? "no orders" : nf2.format(v) + " ISK";
+/** isk(v) as HTML: a shortened value (1.2M, 3.40B, 12.5k) shows the exact amount on hover (handler below). */
+export const iskTip = v => v == null || Math.abs(v) < 1e3 ? isk(v) : `<span class="isk-full" data-isk="${v}">${isk(v)}</span>`;
 export const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 /* ---------- tooltip (one shared element) ---------- */
@@ -37,6 +39,15 @@ export function showTip(anchor, html, { below = false } = {}) {
   tip.style.left = x + "px"; tip.style.top = y + "px";
 }
 addEventListener("scroll", hideTip, { passive: true });
+// Exact amount of any iskTip() value, in every tool (on tap too: touch browsers send mouseover).
+document.addEventListener("mouseover", e => {
+  const v = e.target.closest?.("[data-isk]");
+  if (v) showTip(v, fullIsk(+v.dataset.isk), { below: true });
+});
+document.addEventListener("mouseout", e => {
+  const v = e.target.closest?.("[data-isk]");
+  if (v && !v.contains(e.relatedTarget)) hideTip();
+});
 
 /* ---------- storage (this browser only; may be unavailable) ---------- */
 export const store = {
