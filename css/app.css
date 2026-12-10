@@ -270,13 +270,7 @@ p.note{font-size:13px;color:var(--muted);margin:0}
   border:1px solid var(--accent);border-radius:12px;background:var(--panel);font-size:13px}
 .shared-note p{margin:0;max-width:110ch}
 .shared-note .note-btns{display:flex;gap:8px;flex-wrap:wrap}
-footer.rdf-notes{max-width:none;border-top:1px solid var(--line);padding-top:14px;margin-top:24px;display:flex;flex-direction:column;gap:6px;scroll-margin-top:58px}
-footer.rdf-notes:focus{outline:none}
-footer.rdf-notes h2{font-size:15px}
-footer.rdf-notes p{margin:0}
-footer.rdf-notes ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:2px}
-footer.rdf-notes li b{color:var(--fg);font-weight:600}
-footer.rdf-notes .credit{margin-top:8px}
+footer.rdf-notes{max-width:none;border-top:1px solid var(--line);padding-top:14px;margin-top:24px}
 .ship-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:6px 16px}
 .ship{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px;min-width:0}
 .ship > span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

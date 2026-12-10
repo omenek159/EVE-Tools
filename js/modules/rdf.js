@@ -80,8 +80,7 @@ export const waveGain = (m, n) => m * n;
 
 const TEMPLATE = `
   <div class="head">
-    <div class="title-row"><h1>Rampant Drone Fabricator</h1><span class="tag">WIP</span>
-      <button class="btn-link" id="toNotes" type="button">Notes</button>${SHARE_BUTTON}</div>
+    <div class="title-row"><h1>Rampant Drone Fabricator</h1>${SHARE_BUTTON}</div>
     <span class="sub">Rampancy Data Dump collected by the wave you stop at, and what it's worth</span>
   </div>
   ${LINK_NOTE}
@@ -138,16 +137,7 @@ const TEMPLATE = `
       </section>
     </div>
   </div>
-  <footer class="note rdf-notes" id="rdfNotes" tabindex="-1" aria-labelledby="h-rdf-notes">
-    <h2 id="h-rdf-notes">Notes</h2>
-    <ul>
-      <li><b>Confirmed:</b> Fabricator data at Severe and Critical threat.</li>
-      <li><b>Partially confirmed:</b> Moderate threat. An older run, recalculated for the September data increase, matches; it hasn't been checked in game since.</li>
-      <li><b>Not confirmed yet:</b> Low threat. It follows the same pattern, but hasn't been checked in game.</li>
-      <li><b>Threat level:</b> the calculator uses one threat level for the whole run. It doesn't follow ships joining or leaving the grid.</li>
-      <li><b>Prices:</b> Fabricator data is valued at a fixed 200,000 ISK. Pasted drones use market prices.</li>
-      <li><b>Payout per pilot:</b> one pilot per ship on grid, shared equally.</li>
-    </ul>
+  <footer class="note rdf-notes">
     <p class="credit">Calculations based on RDF spreadsheet by <b>BaneOfUtric</b></p>
   </footer>`;
 
@@ -424,12 +414,7 @@ export async function mount(el) {
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectWave(+tr.dataset.wave); }
   });
   $("#copyRow").addEventListener("click", copy);
-  // Not a #link: the URL hash picks the tool, so scroll instead.
-  $("#toNotes").addEventListener("click", () => {
-    const f = $("#rdfNotes");
-    f.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-    f.focus({ preventScroll: true });
-  });
+
   $("#lootPaste").addEventListener("input", () => { touched(); onPaste(); });
   $("#lootClear").addEventListener("click", () => { $("#lootPaste").value = ""; touched(); onPaste(); $("#lootPaste").focus(); });
   $("#swarmRows").addEventListener("click", e => {
