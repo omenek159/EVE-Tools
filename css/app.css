@@ -391,3 +391,6 @@ dl.kv dd.cl-wrap{overflow-wrap:anywhere}
 dl.kv dd.cl-samples{font-family:var(--f-body);font-size:12px;color:var(--muted)}
 .cl-sumhead{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .cl-sumhead .cl-sys{width:min(100%,320px)}
+table.data.cl-dmg{min-width:640px}
+table.data.cl-dmg td.cl-who{white-space:normal;min-width:200px}
+table.data.cl-dmg td.cl-who small{display:block;font-size:12px;color:var(--muted)}
