@@ -421,5 +421,9 @@ table.data.cl-dmg{min-width:640px}
 #tip .cl-key{--cl-dealt:var(--accent);--cl-taken:#d2581a}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) #tip .cl-key{--cl-taken:#e76624}}
 :root[data-theme="dark"] #tip .cl-key{--cl-taken:#e76624}
+#tip .grp.cl-hit{grid-template-columns:max-content minmax(0,1fr)}   /* labels on one line, long names wrap in the value column */
+#tip .grp.cl-hit > span:not(.v){white-space:nowrap}
+#tip .grp.cl-hit > .v{overflow-wrap:anywhere}
+#tip .grp.cl-hit > .v.t{font-family:inherit}
 table.data.cl-dmg td.cl-who{white-space:normal;min-width:200px}
 table.data.cl-dmg td.cl-who small{display:block;font-size:12px;color:var(--muted)}

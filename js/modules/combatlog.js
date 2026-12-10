@@ -402,8 +402,8 @@ function renderChart() {
       const same = chartPts.filter(q => q.e.t === h.t && q.e.k === h.k);
       const secTotal = same.reduce((a, q) => a + q.e.n, 0);
       showTip(ring, `<h4>${hms(h.t)} ET</h4>
-        <div class="grp"><span><i class="cl-key cl-${h.k}"></i>${dealt ? "Dealt to" : "Taken from"}</span><span class="v">${esc(h.who)}</span>
-        ${h.w ? `<span>Weapon</span><span class="v">${esc(h.w)}</span>` : ""}
+        <div class="grp cl-hit"><span><i class="cl-key cl-${h.k}"></i>${dealt ? "Dealt to" : "Taken from"}</span><span class="v t">${esc(h.who)}</span>
+        ${h.w ? `<span>Weapon</span><span class="v t">${esc(h.w)}</span>` : ""}
         <span>Damage</span><span class="v">${nf0.format(h.n)}${h.sub ? ` · ${esc(h.sub)}` : ""}</span>
         <span>${dealt ? "Dealt" : "Taken"} this second</span><span class="v">${nf0.format(secTotal)}${same.length > 1 ? ` (${same.length} hits)` : ""}</span></div>`);
     };
