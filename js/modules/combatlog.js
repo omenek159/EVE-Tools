@@ -179,7 +179,7 @@ const repSplit = o => REP_ORDER.filter(k => o[k]).map(k => `${k} ${nf0.format(o[
 /* ---------- page ---------- */
 const TEMPLATE = `
   <div class="head">
-    <div class="title-row"><h1>Combat log</h1><span class="tag">WIP</span></div>
+    <div class="title-row"><h1>Combat log</h1></div>
     <span class="sub">Damage, repairs and more from your EVE game logs.</span>
   </div>
   <div class="layout">
