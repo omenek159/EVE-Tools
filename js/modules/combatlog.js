@@ -304,6 +304,8 @@ const hm = t => { const d = new Date(t * 1000); return `${two(d.getUTCHours())}:
 const hms = t => `${hm(t)}:${two(new Date(t * 1000).getUTCSeconds())}`;
 const fmtBin = b => b < 60 ? `${b} s` : `${b / 60} min`;
 
+let chartMode = "rate";   // "rate": damage per second in time steps; "hits": every hit as a dot (not saved)
+
 function renderChart() {
   const box = $("clChart"), S = chartData;
   if (!S) return;
@@ -313,13 +315,19 @@ function renderChart() {
     box.innerHTML = `<p class="sub" style="margin:0">No damage dealt or taken${sysSel ? " in this system" : " in this log"}.</p>`;
     return;
   }
+  const hits = chartMode === "hits";
   const t0 = tl[0].t, t1 = tl.at(-1).t;
-  const bin = BIN_SIZES.find(b => (t1 - t0 + 1) / b <= MAX_BINS) || 3600;
+  // "rate": bins of `bin` seconds; "hits": 1-second slots, one dot per hit
+  const bin = hits ? 1 : BIN_SIZES.find(b => (t1 - t0 + 1) / b <= MAX_BINS) || 3600;
   const start = Math.floor(t0 / bin) * bin, n = Math.floor(t1 / bin) - start / bin + 1;
-  const val = { dealt: new Float64Array(n), taken: new Float64Array(n) };
-  for (const e of tl) val[e.k][Math.floor((e.t - start) / bin)] += e.n;
-  for (const k in val) for (let i = 0; i < n; i++) val[k][i] /= bin;   // per second
-  const peak = Math.max(...SERIES.map(([k]) => Math.max(...val[k])));
+  const val = { dealt: new Float64Array(hits ? 0 : n), taken: new Float64Array(hits ? 0 : n) };
+  let peak, maxHit = { dealt: 0, taken: 0 };
+  if (hits) { for (const e of tl) if (e.n > maxHit[e.k]) maxHit[e.k] = e.n; peak = Math.max(maxHit.dealt, maxHit.taken); }
+  else {
+    for (const e of tl) val[e.k][Math.floor((e.t - start) / bin)] += e.n;
+    for (const k in val) for (let i = 0; i < n; i++) val[k][i] /= bin;   // per second
+    peak = Math.max(...SERIES.map(([k]) => Math.max(...val[k])));
+  }
   const ymax = niceMax(peak);
 
   const cs = getComputedStyle(box), W = Math.max(320, box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)), H = 260, ml = 52, mr = 12, mt = 10, mb = 26, pw = W - ml - mr, ph = H - mt - mb;
@@ -332,37 +340,83 @@ function renderChart() {
   if (span < 60) ticks = [0, n - 1].map(i => `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${hms(start + i * bin)}</text>`).join("");
   else for (let t = Math.ceil(start / step) * step; t <= start + span; t += step)
     ticks += `<text x="${x((t - start) / bin)}" y="${H - 6}" text-anchor="middle">${hm(t)}</text>`;
-  const line = k => [...val[k]].map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
 
-  $("clChartSum").innerHTML = `peak <b>${nf0.format(peak)}</b>/s · ${fmtBin(bin)} steps`;
+  const seg = `<div class="seg cl-mode" role="group" aria-label="Chart shows">${[["rate", "Per second"], ["hits", "Every hit"]]
+    .map(([m, l]) => `<button type="button" data-mode="${m}" aria-pressed="${chartMode === m}">${l}</button>`).join("")}</div>`;
+  let marks, hov, label, note;
+  if (hits) {
+    // every hit as a dot: one path per series of zero-length segments with round caps (cheap for thousands of hits);
+    // taken drawn first so your own hits stay on top
+    const pts = tl.map(e => ({ e, px: x(e.t - start), py: y(e.n) }));
+    marks = ["taken", "dealt"].map(k => `<path class="dots cl-${k}" d="${pts.filter(p => p.e.k === k).map(p => `M${p.px.toFixed(1)},${p.py.toFixed(1)}h0`).join("")}"/>`).join("");
+    hov = `<g class="hov" hidden><circle r="5"/></g>`;
+    label = `Every hit over time: biggest hit dealt ${nf0.format(maxHit.dealt)}, taken ${nf0.format(maxHit.taken)}`;
+    note = "Damage of each hit; EVE time";
+    $("clChartSum").innerHTML = `biggest hit <b>${nf0.format(peak)}</b> · ${plural(tl.length, "hit")}`;
+    chartHover = (px, py) => {
+      let best = null, bd = 14 * 14;   // nearest dot within 14 px
+      for (const p of pts) { const d = (p.px - px) ** 2 + (p.py - py) ** 2; if (d < bd) { bd = d; best = p; } }
+      return best;
+    };
+    chartPts = pts;
+  } else {
+    const line = k => [...val[k]].map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
+    marks = SERIES.map(([k]) => `<path d="${line(k)}" class="ln cl-${k}"/>`).join("");
+    hov = `<g class="hov" hidden><line class="cross" y1="${mt}" y2="${mt + ph}"/>${SERIES.map(([k]) => `<circle r="4" class="cl-${k}"/>`).join("")}</g>`;
+    label = `Damage per second over time: dealt peaks at ${nf0.format(Math.max(...val.dealt))}, taken at ${nf0.format(Math.max(...val.taken))}`;
+    note = `Damage per second, averaged over ${fmtBin(bin)}; EVE time`;
+    $("clChartSum").innerHTML = `peak <b>${nf0.format(peak)}</b>/s · ${fmtBin(bin)} steps`;
+  }
+
   box.innerHTML = `
-    <div class="legend cl-legend">${SERIES.map(([k, l]) => `<span><i class="cl-key cl-${k}"></i>${l}</span>`).join("")}
-      <span>Damage per second, averaged over ${fmtBin(bin)}; EVE time</span></div>
-    <svg class="cl-chart" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img"
-      aria-label="Damage per second over time: dealt peaks at ${nf0.format(Math.max(...val.dealt))}, taken at ${nf0.format(Math.max(...val.taken))}">
+    <div class="cl-charthead">${seg}
+      <div class="legend cl-legend">${SERIES.map(([k, l]) => `<span><i class="cl-key cl-${k}${hits ? " dot" : ""}"></i>${l}</span>`).join("")}<span>${note}</span></div></div>
+    <svg class="cl-chart" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">
       <g class="ax">${grid}${ticks}</g>
-      ${SERIES.map(([k]) => `<path d="${line(k)}" class="ln cl-${k}"/>`).join("")}
-      <g class="hov" hidden><line class="cross" y1="${mt}" y2="${mt + ph}"/>${SERIES.map(([k]) => `<circle r="4" class="cl-${k}"/>`).join("")}</g>
+      ${marks}
+      ${hov}
       <rect class="hit" x="${ml}" y="${mt}" width="${pw}" height="${ph}"/>
     </svg>`;
 
-  const svg = box.querySelector("svg"), hov = svg.querySelector(".hov"), cross = hov.querySelector("line"), dots = hov.querySelectorAll("circle");
-  const show = e => {
-    const r = svg.getBoundingClientRect(), px = e.clientX - r.left;
-    const i = Math.max(0, Math.min(n - 1, n === 1 ? 0 : Math.round((px - ml) / pw * (n - 1))));
-    hov.removeAttribute("hidden");   // SVG elements have no .hidden property
-    cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i));
-    SERIES.forEach(([k], j) => { dots[j].setAttribute("cx", x(i)); dots[j].setAttribute("cy", y(val[k][i])); });
-    const t = start + i * bin;
-    showTip(cross, `<h4>${bin < 60 ? hms(t) : hm(t)}${bin > 1 ? ` – ${bin < 60 ? hms(t + bin) : hm(t + bin)}` : ""} ET</h4>
-      <div class="grp">${SERIES.map(([k, l]) => `<span><i class="cl-key cl-${k}"></i>${l}</span><span class="v">${nf0.format(val[k][i])}/s</span>`).join("")}
-      <span>Total in this step</span><span class="v">${SERIES.map(([k]) => nf0.format(val[k][i] * bin)).join(" / ")}</span></div>`);
-  };
-  const hit = svg.querySelector(".hit");
+  const svg = box.querySelector("svg"), hv = svg.querySelector(".hov"), hit = svg.querySelector(".hit");
+  const off = () => { hv.setAttribute("hidden", ""); hideTip(); };
+  let show;
+  if (hits) {
+    const ring = hv.querySelector("circle");
+    show = e => {
+      const r = svg.getBoundingClientRect(), p = chartHover(e.clientX - r.left, e.clientY - r.top);
+      if (!p) return off();
+      const { e: h } = p, dealt = h.k === "dealt";
+      hv.removeAttribute("hidden");
+      ring.setAttribute("cx", p.px); ring.setAttribute("cy", p.py); ring.setAttribute("class", `cl-${h.k}`);
+      // same side, same second: the other hits landed at the same moment
+      const same = chartPts.filter(q => q.e.t === h.t && q.e.k === h.k);
+      const secTotal = same.reduce((a, q) => a + q.e.n, 0);
+      showTip(ring, `<h4>${hms(h.t)} ET</h4>
+        <div class="grp"><span><i class="cl-key cl-${h.k}"></i>${dealt ? "Dealt to" : "Taken from"}</span><span class="v">${esc(h.who)}</span>
+        ${h.w ? `<span>Weapon</span><span class="v">${esc(h.w)}</span>` : ""}
+        <span>Damage</span><span class="v">${nf0.format(h.n)}${h.sub ? ` · ${esc(h.sub)}` : ""}</span>
+        <span>${dealt ? "Dealt" : "Taken"} this second</span><span class="v">${nf0.format(secTotal)}${same.length > 1 ? ` (${same.length} hits)` : ""}</span></div>`);
+    };
+  } else {
+    const cross = hv.querySelector("line"), dots = hv.querySelectorAll("circle");
+    show = e => {
+      const r = svg.getBoundingClientRect(), px = e.clientX - r.left;
+      const i = Math.max(0, Math.min(n - 1, n === 1 ? 0 : Math.round((px - ml) / pw * (n - 1))));
+      hv.removeAttribute("hidden");   // SVG elements have no .hidden property
+      cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i));
+      SERIES.forEach(([k], j) => { dots[j].setAttribute("cx", x(i)); dots[j].setAttribute("cy", y(val[k][i])); });
+      const t = start + i * bin;
+      showTip(cross, `<h4>${bin < 60 ? hms(t) : hm(t)}${bin > 1 ? ` – ${bin < 60 ? hms(t + bin) : hm(t + bin)}` : ""} ET</h4>
+        <div class="grp">${SERIES.map(([k, l]) => `<span><i class="cl-key cl-${k}"></i>${l}</span><span class="v">${nf0.format(val[k][i])}/s</span>`).join("")}
+        <span>Total in this step</span><span class="v">${SERIES.map(([k]) => nf0.format(val[k][i] * bin)).join(" / ")}</span></div>`);
+    };
+  }
   hit.addEventListener("pointermove", show);
   hit.addEventListener("pointerdown", show);
-  hit.addEventListener("pointerleave", () => { hov.setAttribute("hidden", ""); hideTip(); });
+  hit.addEventListener("pointerleave", off);
 }
+let chartHover = null, chartPts = [];
 
 function renderMain() {
   const f = cur;
@@ -453,6 +507,11 @@ export function mount(el) {
   };
   $("clDamage").addEventListener("click", onSort);
   $("clRepairs").addEventListener("click", onSort);
+  $("clChart").addEventListener("click", e => {
+    const b = e.target.closest(".cl-mode button");
+    if (!b || b.dataset.mode === chartMode) return;
+    chartMode = b.dataset.mode; hideTip(); renderChart();
+  });
   $("clClose").addEventListener("click", () => { cur = null; $("clStatus").textContent = ""; render(); });
   render();
 }
