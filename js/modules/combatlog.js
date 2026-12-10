@@ -140,9 +140,10 @@ export function summarize(L, sys, range) {
     }
   }
   // Fights: combat lines closer than FIGHT_GAP apart; combat time = their summed length (at least 1 s each).
+  s.fightList = [];   // [{from, to}]: first and last combat line of each fight
   for (let i = 0, a = null, prev = null; i <= combat.length; i++) {
     const t = combat[i];
-    if (t == null || (prev != null && t - prev > FIGHT_GAP)) { if (a != null) { s.fights++; s.combatSec += Math.max(1, prev - a); } a = t; }
+    if (t == null || (prev != null && t - prev > FIGHT_GAP)) { if (a != null) { s.fights++; s.combatSec += Math.max(1, prev - a); s.fightList.push({ from: a, to: prev }); } a = t; }
     else if (a == null) a = t;
     prev = t;
   }
@@ -339,6 +340,8 @@ const hm = t => { const d = new Date(t * 1000); return `${two(d.getUTCHours())}:
 const hms = t => `${hm(t)}:${two(new Date(t * 1000).getUTCSeconds())}`;
 const fmtBin = b => b < 60 ? `${b} s` : `${b / 60} min`;
 
+let fightList = [];        // the fights of the whole log or the picked system (not cut by the range), numbered from 1
+let showFights = false;    // "Fight lines" checkbox: dashed lines at each fight's start and end (not saved)
 let chartMode = "rate";   // "rate": damage per second in time steps; "hits": every hit as a dot (not saved)
 
 function renderChart() {
@@ -377,6 +380,21 @@ function renderChart() {
   else for (let t = Math.ceil(start / step) * step; t <= start + span; t += step)
     ticks += `<text x="${x((t - start) / bin)}" y="${H - 6}" text-anchor="middle">${hm(t)}</text>`;
 
+  // Fight lines: a dashed line at each fight's start and end inside the chart, numbered at the top where there's room.
+  let fl = "";
+  if (showFights) {
+    const xt = t => x((t - start) / bin), last = start + span;
+    let prevNum = -Infinity;
+    fightList.forEach((f, i) => {
+      if (f.to < start || f.from > last) return;
+      const a = f.from >= start ? xt(f.from) : null, b = f.to <= last ? xt(f.to) : null;
+      if (a != null) fl += `<line class="fight" x1="${a.toFixed(1)}" x2="${a.toFixed(1)}" y1="${mt}" y2="${mt + ph}"/>`;
+      if (b != null && (a == null || b - a >= 2)) fl += `<line class="fight" x1="${b.toFixed(1)}" x2="${b.toFixed(1)}" y1="${mt}" y2="${mt + ph}"/>`;
+      const lx = a ?? ml;
+      if (lx - prevNum >= 22) { fl += `<text class="fightno" x="${(lx + 3).toFixed(1)}" y="${mt + 11}">${i + 1}</text>`; prevNum = lx; }
+    });
+    fl = `<g class="fights">${fl}</g>`;
+  }
   const seg = `<div class="seg cl-mode" role="group" aria-label="Chart shows">${[["rate", "Per second"], ["hits", "Every hit"]]
     .map(([m, l]) => `<button type="button" data-mode="${m}" aria-pressed="${chartMode === m}">${l}</button>`).join("")}</div>`;
   let marks, hov, label, note;
@@ -405,18 +423,21 @@ function renderChart() {
   }
 
   box.innerHTML = `
-    <div class="cl-charthead">${seg}${focus ? `
+    <div class="cl-charthead">${seg}
+      <label class="check cl-fightchk"><input type="checkbox" id="clFightLines"${showFights ? " checked" : ""}> Fight lines</label>${focus ? `
       <span class="cl-rangenote">Only ${esc(focus)} <button type="button" class="btn-link" data-unfocus>Every enemy</button></span>` : ""}${range ? `
       <span class="cl-rangenote">Range ${hms(range.from)} – ${hms(range.to)} ET <button type="button" class="btn-link" data-all>Show all</button></span>` : ""}
       <div class="legend cl-legend">${SERIES.map(([k, l]) => `<span><i class="cl-key cl-${k}${hits ? " dot" : ""}"></i>${l}</span>`).join("")}<span>${note}</span></div></div>
     <svg class="cl-chart" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">
       <g class="ax">${grid}${ticks}</g>
+      ${fl}
       ${marks}
       ${hov}
       <rect class="sel" y="${mt}" height="${ph}" width="0" hidden/>
       <rect class="hit" x="${ml}" y="${mt}" width="${pw}" height="${ph}"/>
     </svg>`;
 
+  $("clFightLines").addEventListener("change", e => { showFights = e.target.checked; renderChart(); });
   const svg = box.querySelector("svg"), hv = svg.querySelector(".hov"), hit = svg.querySelector(".hit");
   const off = () => { hv.setAttribute("hidden", ""); hideTip(); };
   let show;
@@ -515,6 +536,9 @@ function renderMain() {
   if (sysSel && !L.systems.some(x => x.name === sysSel)) sysSel = "";
   const S = summarize(L, sysSel || null, range), cs = S.combatSec;
   if (focus && !S.byTarget.has(focus) && !S.byAttacker.has(focus)) focus = null;   // not in this system or range
+  fightList = range ? summarize(L, sysSel || null, null).fightList : S.fightList;
+  const fightAt = range ? fightList.findIndex(x => x.from === range.from && range.to === Math.max(x.from + 1, x.to)) : -1;
+  const fopts = fightList.map((x, i) => `<option value="${i}"${i === fightAt ? " selected" : ""}>${i + 1}. ${hms(x.from)} – ${hms(x.to)} (${fmtDur(Math.max(1, x.to - x.from))})</option>`).join("");
   const opts = L.systems.map(x => `<option value="${esc(x.name)}"${x.name === sysSel ? " selected" : ""}>${esc(x.name)} (${fmtDur(x.sec)}${x.visits > 1 ? `, ${x.visits} visits` : ""})</option>`).join("");
   $("clHead").innerHTML = `
     <div class="cl-sumhead">
@@ -523,6 +547,10 @@ function renderMain() {
         <select id="clSys"${L.systems.length ? "" : " disabled"}>
           <option value="">${L.systems.length ? `All systems (${L.systems.length})` : "Not known (no jumps or undocks in this log)"}</option>${opts}
         </select></label>
+      <label class="fld cl-sys">Fight
+        <select id="clFight"${fightList.length ? "" : " disabled"}>
+          <option value="">${!fightList.length ? `No fights${sysSel ? " in this system" : " in this log"}` : range && fightAt < 0 ? "Time range picked" : `All fights (${fightList.length})`}</option>${fopts}
+        </select></label>
       <div class="cl-range">
         <label class="fld">From (ET)<input type="time" step="1" id="clFrom" value="${range ? hms(range.from) : ""}"></label>
         <label class="fld">To (ET)<input type="time" step="1" id="clTo" value="${range ? hms(range.to) : ""}"></label>
@@ -530,6 +558,11 @@ function renderMain() {
       </div>
     </div>`;
   $("clSys").addEventListener("change", e => { sysSel = e.target.value; range = null; renderMain(); });
+  $("clFight").addEventListener("change", e => {
+    const x = fightList[e.target.value];
+    range = x ? { from: x.from, to: Math.max(x.from + 1, x.to) } : null;   // at least 1 s, so a one-line fight still has a span
+    renderMain();
+  });
   const typed = () => {
     // a field left as shown keeps its exact time (the range may be on a later day of a long log)
     const keep = (v, t) => range && v === hms(t) ? t : null;

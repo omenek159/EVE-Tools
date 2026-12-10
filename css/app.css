@@ -412,6 +412,9 @@ table.data.cl-dmg{min-width:640px}
 .cl-chart .dots{fill:none;stroke-width:5;stroke-linecap:round;stroke-opacity:.7}
 .cl-chart .dots.cl-dealt{stroke:var(--cl-dealt)} .cl-chart .dots.cl-taken{stroke:var(--cl-taken)}
 .cl-chart .hov circle:not([class]){fill:none}
+.cl-chart .fight{stroke:var(--muted);stroke-width:1;stroke-dasharray:4 3;stroke-opacity:.8}
+.cl-chart .fightno{font-family:var(--f-mono);font-size:11px;fill:var(--muted)}
+.cl-charthead .cl-fightchk{padding-bottom:0;font-size:13px}
 .cl-charthead{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:8px}
 .cl-charthead .legend{margin:0}
 table.data.cl-dmg tr.pick{cursor:pointer}
