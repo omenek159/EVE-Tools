@@ -241,14 +241,40 @@ function tile(label, value, small, lead) {
 
 let sysSel = "";   // the system picked in the dropdown ("" = all)
 let range = null;  // the time range picked on the chart or in From/To ({from, to}, unix seconds, both included; null = all)
+let focus = null;  // an enemy picked in the target or attacker table: the chart shows only hits to and from it (not saved)
 const scope = () => range ? " in this time range" : sysSel ? " in this system" : " in this log";
 const sorts = { weapon: ["total", true], target: ["total", true], attacker: ["total", true], source: ["hp", true], recipient: ["hp", true] };   // per table: [column, descending]
 
 // "Name[TICKER][ALLIANCE](Ship)" (players) -> name with the ticker and ship in small text; NPC names as they are.
-function whoCell(name, extra) {
+function whoCell(name, extra, icon = true) {   // icon: a bracket icon (ships, NPCs), not for weapons
   const m = /^(.+?)((?:\[[^\]]*\])+)\((.+)\)$/.exec(name);
   const sub = [m ? `${m[2] === "[]" ? "" : m[2] + " "}${m[3]}` : "", extra].filter(Boolean).map(esc).join(" · ");
-  return `${esc(m ? m[1] : name)}${sub ? `<small>${sub}</small>` : ""}`;
+  // an empty slot keeps names lined up when a name has no icon (once the bracket list is loaded)
+  const br = !icon ? "" : bracket(name) || (brackets ? `<i class="cl-br none"></i>` : "");
+  return `${br}${esc(m ? m[1] : name)}${sub ? `<small>${sub}</small>` : ""}`;
+}
+
+/* ---------- overview bracket icons ----------
+   Ship, NPC and drone names -> overview bracket class, from sde.php?set=ships (extracted by cron/sde.php); the icons
+   are CCP's bracket icons (img/brackets/<class>.png, white glyphs used as a CSS mask: NPCs red as in game, players in
+   the text colour). Loaded in the background when the tool opens; without it (not extracted yet) there are no icons. */
+let brackets = null;   // Map: name -> class
+async function loadBrackets() {
+  try {
+    const r = await fetch("sde.php?set=ships", { headers: { Accept: "application/json" } });
+    const j = r.ok ? await r.json() : null;
+    if (!j?.classes) return;
+    brackets = new Map();
+    for (const [c, names] of Object.entries(j.classes)) if (/^[a-z_]+$/.test(c)) for (const n of names) brackets.set(n, c);
+    if (cur) renderMain();
+  } catch (_) { /* no icons */ }
+}
+// players "Name[TICKERS](Ship type)": by ship type; anything else is an NPC (or drone) name
+function bracket(name) {
+  if (!brackets || !name) return "";
+  const m = /^(.+?)((?:\[[^\]]*\])+)\((.+)\)$/.exec(name);
+  const c = brackets.get(m ? m[3] : name);
+  return c ? `<i class="cl-br${m ? "" : " npc"}" style="-webkit-mask-image:url(img/brackets/${c}.png);mask-image:url(img/brackets/${c}.png)" title="${c.replace(/_/g, " ")}"></i>` : "";
 }
 
 // Sorts rows by the table's column (names A–Z / Z–A, numbers) and builds its clickable header.
@@ -262,7 +288,11 @@ const shareCell = sh => `<td><span class="share">${(sh * 100).toFixed(1)}%<span 
 function dmgTable(id, title, label, map, total, extraOf) {
   const rows = [...map.values()].map(x => ({ ...x, avg: x.hits ? x.total / x.hits : 0, share: total ? x.total / total : 0 }));
   const head = sortRows(id, rows, [["name", label], ["hits", "Hits"], ["misses", "Misses"], ["total", "Damage"], ["avg", "Average"], ["max", "Max"], ["share", "Share"]]);
-  const body = rows.length ? rows.map(x => `<tr><td class="cl-who">${whoCell(x.name, extraOf?.(x))}</td><td>${nf0.format(x.hits)}</td><td>${nf0.format(x.misses)}</td>
+  // target and attacker rows can be picked: the chart then shows only that enemy, the other rows are dimmed
+  const pick = id === "target" || id === "attacker";
+  const tr = x => !pick ? "<tr>" : `<tr class="pick${focus ? (x.name === focus ? " sel" : " dim") : ""}" data-who="${esc(x.name)}" tabindex="0"
+      title="${x.name === focus ? "Show every enemy on the chart" : "Show only this enemy on the chart"}">`;
+  const body = rows.length ? rows.map(x => `${tr(x)}<td class="cl-who">${whoCell(x.name, extraOf?.(x), id !== "weapon")}</td><td>${nf0.format(x.hits)}</td><td>${nf0.format(x.misses)}</td>
       <td>${nf0.format(x.total)}</td><td>${nf0.format(x.avg)}</td><td>${nf0.format(x.max)}</td>
       ${shareCell(x.share)}</tr>`).join("")
     : `<tr><td colspan="7">None${scope()}.</td></tr>`;
@@ -315,7 +345,7 @@ let chartMode = "rate";   // "rate": damage per second in time steps; "hits": ev
 function renderChart() {
   const box = $("clChart"), S = chartData;
   if (!S) return;
-  const tl = S.timeline;
+  const tl = focus ? S.timeline.filter(e => e.who === focus) : S.timeline;
   if (!tl.length) {
     $("clChartSum").textContent = "";
     box.innerHTML = `<p class="sub" style="margin:0">No damage dealt or taken${scope()}.${range ? ` <button type="button" class="btn-link" data-all>Show all</button>` : ""}</p>`;
@@ -376,7 +406,8 @@ function renderChart() {
   }
 
   box.innerHTML = `
-    <div class="cl-charthead">${seg}${range ? `
+    <div class="cl-charthead">${seg}${focus ? `
+      <span class="cl-rangenote">Only ${esc(focus)} <button type="button" class="btn-link" data-unfocus>Every enemy</button></span>` : ""}${range ? `
       <span class="cl-rangenote">Range ${hms(range.from)} – ${hms(range.to)} ET <button type="button" class="btn-link" data-all>Show all</button></span>` : ""}
       <div class="legend cl-legend">${SERIES.map(([k, l]) => `<span><i class="cl-key cl-${k}${hits ? " dot" : ""}"></i>${l}</span>`).join("")}<span>${note}</span></div></div>
     <svg class="cl-chart" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">
@@ -402,7 +433,7 @@ function renderChart() {
       const same = chartPts.filter(q => q.e.t === h.t && q.e.k === h.k);
       const secTotal = same.reduce((a, q) => a + q.e.n, 0);
       showTip(ring, `<h4>${hms(h.t)} ET</h4>
-        <div class="grp cl-hit"><span><i class="cl-key cl-${h.k}"></i>${dealt ? "Dealt to" : "Taken from"}</span><span class="v t">${esc(h.who)}</span>
+        <div class="grp cl-hit"><span><i class="cl-key cl-${h.k}"></i>${dealt ? "Dealt to" : "Taken from"}</span><span class="v t">${bracket(h.who)}${esc(h.who)}</span>
         ${h.w ? `<span>Weapon</span><span class="v t">${esc(h.w)}</span>` : ""}
         <span>Damage</span><span class="v">${nf0.format(h.n)}${h.sub ? ` · ${esc(h.sub)}` : ""}</span>
         <span>${dealt ? "Dealt" : "Taken"} this second</span><span class="v">${nf0.format(secTotal)}${same.length > 1 ? ` (${same.length} hits)` : ""}</span></div>`);
@@ -484,6 +515,7 @@ function renderMain() {
   const L = f.log;
   if (sysSel && !L.systems.some(x => x.name === sysSel)) sysSel = "";
   const S = summarize(L, sysSel || null, range), cs = S.combatSec;
+  if (focus && !S.byTarget.has(focus) && !S.byAttacker.has(focus)) focus = null;   // not in this system or range
   const opts = L.systems.map(x => `<option value="${esc(x.name)}"${x.name === sysSel ? " selected" : ""}>${esc(x.name)} (${fmtDur(x.sec)}${x.visits > 1 ? `, ${x.visits} visits` : ""})</option>`).join("");
   $("clHead").innerHTML = `
     <div class="cl-sumhead">
@@ -558,13 +590,14 @@ async function openFile(list) {
   let log = null;
   try { log = parseLog(await file.text()); } catch (e) { console.error(e); }
   if (!log) { st.className = "msg err"; st.textContent = `Not a game log: ${file.name}`; return; }
-  cur = { name: file.name, size: file.size, log }; sysSel = ""; range = null;
+  cur = { name: file.name, size: file.size, log }; sysSel = ""; range = null; focus = null;
   st.textContent = list.length > 1 ? `One file at a time: opened ${file.name}` : "";
   render();
 }
 
 export function mount(el) {
   el.innerHTML = TEMPLATE;
+  loadBrackets();
   $ = id => el.querySelector("#" + id);
   const input = $("clFile"), drop = $("clDrop");
   input.addEventListener("change", () => { openFile([...input.files]); input.value = ""; });
@@ -580,9 +613,22 @@ export function mount(el) {
     renderMain();
   };
   $("clDamage").addEventListener("click", onSort);
+  // pick an enemy (target or attacker row) for the chart; again to show every enemy
+  const onPick = e => {
+    const r = e.target.closest("tr.pick");
+    if (!r || e.target.closest("a, button")) return;
+    if (e.type === "keydown") { if (e.key !== "Enter" && e.key !== " ") return; e.preventDefault(); }
+    const who = r.dataset.who;
+    focus = focus === who ? null : who;
+    renderMain();
+    $("clDamage").querySelector(`tr.pick[data-who="${CSS.escape(who)}"]`)?.focus({ preventScroll: true });
+  };
+  $("clDamage").addEventListener("click", onPick);
+  $("clDamage").addEventListener("keydown", onPick);
   $("clRepairs").addEventListener("click", onSort);
   $("clChart").addEventListener("click", e => {
     if (e.target.closest("[data-all]")) { range = null; renderMain(); return; }
+    if (e.target.closest("[data-unfocus]")) { focus = null; renderMain(); return; }
     const b = e.target.closest(".cl-mode button");
     if (!b || b.dataset.mode === chartMode) return;
     chartMode = b.dataset.mode; hideTip(); renderChart();
