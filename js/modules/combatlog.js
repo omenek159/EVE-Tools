@@ -106,7 +106,14 @@ export function summarize(L, sys) {
   // Damage tables: your weapons and what you shot (dealt, with the weapons you used on each), and who shot you (taken,
   // with the weapons they used when the log names them).
   s.byWeapon = new Map(); s.byTarget = new Map(); s.byAttacker = new Map();
-  s.bySource = new Map();   // remote repairs received, per source: {name, cycles, hpCycles, shield, armor, hull, capacitor, hp, max, modules}
+  // Remote repairs per ship: received (bySource) and given (byRecipient): {name, cycles, hpCycles, shield, armor, hull, capacitor, hp, max, modules}
+  s.bySource = new Map(); s.byRecipient = new Map();
+  const repRow = (map, e) => {
+    let x = map.get(e.who);
+    if (!x) map.set(e.who, x = { name: e.who, cycles: 0, hpCycles: 0, shield: 0, armor: 0, hull: 0, capacitor: 0, hp: 0, max: 0, modules: new Set() });
+    x.cycles++; x[e.sub] += e.n; if (e.w) x.modules.add(e.w);
+    if (e.sub !== "capacitor") { x.hp += e.n; x.hpCycles++; if (e.n > x.max) x.max = e.n; }   // capacitor is GJ, not HP
+  };
   const row = (map, name) => { let x = map.get(name); if (!x) map.set(name, x = { name, ...side(), weapons: new Set() }); return x; };
   const rep = (o, kind, n) => { const k = o[kind] ||= { total: 0, n: 0 }; k.total += n; k.n++; };
   const combat = [];
@@ -121,15 +128,8 @@ export function summarize(L, sys) {
       case "missOut": { s.dealt.misses++; row(s.byWeapon, e.w || "Unknown").misses++;
         const tg = row(s.byTarget, e.who); tg.misses++; if (e.w) tg.weapons.add(e.w); break; }
       case "missIn": { s.taken.misses++; const a = row(s.byAttacker, e.who); a.misses++; if (e.w) a.weapons.add(e.w); break; }
-      case "repIn": {
-        rep(s.repIn, e.sub, e.n);
-        let x = s.bySource.get(e.who);
-        if (!x) s.bySource.set(e.who, x = { name: e.who, cycles: 0, hpCycles: 0, shield: 0, armor: 0, hull: 0, capacitor: 0, hp: 0, max: 0, modules: new Set() });
-        x.cycles++; x[e.sub] += e.n; if (e.w) x.modules.add(e.w);
-        if (e.sub !== "capacitor") { x.hp += e.n; x.hpCycles++; if (e.n > x.max) x.max = e.n; }   // capacitor is GJ, not HP
-        break;
-      }
-      case "repOut": rep(s.repOut, e.sub, e.n); break;
+      case "repIn": rep(s.repIn, e.sub, e.n); repRow(s.bySource, e); break;
+      case "repOut": rep(s.repOut, e.sub, e.n); repRow(s.byRecipient, e); break;
       case "neutIn": s.neutIn.total += e.n; s.neutIn.n++; break;
       case "scram": case "disrupt": case "jam": s.ewarIn[e.k]++; break;
       case "bounty": s.bounty.total += e.n; s.bounty.n++; break;
@@ -236,7 +236,7 @@ function tile(label, value, small, lead) {
 }
 
 let sysSel = "";   // the system picked in the dropdown ("" = all)
-const sorts = { weapon: ["total", true], target: ["total", true], attacker: ["total", true], source: ["hp", true] };   // per table: [column, descending]
+const sorts = { weapon: ["total", true], target: ["total", true], attacker: ["total", true], source: ["hp", true], recipient: ["hp", true] };   // per table: [column, descending]
 
 // "Name[TICKER][ALLIANCE](Ship)" (players) -> name with the ticker and ship in small text; NPC names as they are.
 function whoCell(name, extra) {
@@ -266,22 +266,23 @@ function dmgTable(id, title, label, map, total, extraOf) {
 
 // Remote repairs received, per source: HP by type (columns only for types that occur), cycles, average and largest
 // HP cycle, share of the HP; capacitor (GJ) in its own column, outside the HP numbers.
-function repTable(map) {
+function repTable(id, map) {
+  const given = id === "recipient";
   const all = [...map.values()], totalHp = all.reduce((a, x) => a + x.hp, 0);
   const types = REP_ORDER.filter(k => all.some(x => x[k]));
   const hpTypes = types.filter(k => k !== "capacitor");
   const rows = all.map(x => ({ ...x, avg: x.hpCycles ? x.hp / x.hpCycles : 0, share: totalHp ? x.hp / totalHp : 0 }));
   const cap = k => k[0].toUpperCase() + k.slice(1);
   // one HP type: its column is the total (sorts as "hp"); several: one column each plus Total HP
-  const cols = [["name", "Source"], ["cycles", "Cycles"], ...(hpTypes.length === 1 ? [["hp", cap(hpTypes[0])]] : [...hpTypes.map(k => [k, cap(k)]), ["hp", "Total HP"]]),
+  const cols = [["name", given ? "Recipient" : "Source"], ["cycles", "Cycles"], ...(hpTypes.length === 1 ? [["hp", cap(hpTypes[0])]] : [...hpTypes.map(k => [k, cap(k)]), ["hp", "Total HP"]]),
     ["avg", "Average"], ["max", "Max"], ["share", "Share"],
     ...(types.includes("capacitor") ? [["capacitor", "Capacitor GJ"]] : [])];
-  const head = sortRows("source", rows, cols);
+  const head = sortRows(id, rows, cols);
   const cell = (x, c) => c === "name" ? `<td class="cl-who">${whoCell(x.name, [...x.modules].filter(m => m !== x.name).join(", "))}</td>` : c === "share" ? shareCell(x.share) : `<td>${nf0.format(x[c])}</td>`;
   const body = rows.length ? rows.map(x => `<tr>${cols.map(([c]) => cell(x, c)).join("")}</tr>`).join("")
-    : `<tr><td colspan="${cols.length}">No remote repairs received${sysSel ? " in this system" : " in this log"}.</td></tr>`;
-  return `<h3 class="tbl-title">By source (repairs received)</h3>
-    <div class="tablewrap"><table class="data sortable cl-dmg" data-table="source"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+    : `<tr><td colspan="${cols.length}">No remote repairs ${given ? "given" : "received"}${sysSel ? " in this system" : " in this log"}.</td></tr>`;
+  return `<h3 class="tbl-title">${given ? "By recipient (repairs given)" : "By source (repairs received)"}</h3>
+    <div class="tablewrap"><table class="data sortable cl-dmg" data-table="${id}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
 /* ---------- damage over time ----------
@@ -415,8 +416,8 @@ function renderMain() {
     dmgTable("attacker", "By attacker (damage taken)", "Attacker", S.byAttacker, S.taken.total, x => [...x.weapons].join(", "));
 
   // Repairs
-  $("clRepSum").innerHTML = `received <b>${nf0.format(repIn)}</b> HP · <b>${nf0.format(S.bySource.size)}</b> source${S.bySource.size === 1 ? "" : "s"}`;
-  $("clRepairs").innerHTML = repTable(S.bySource);
+  $("clRepSum").innerHTML = `received <b>${nf0.format(repIn)}</b> HP · given <b>${nf0.format(repOut)}</b> HP`;
+  $("clRepairs").innerHTML = repTable("source", S.bySource) + repTable("recipient", S.byRecipient);
 }
 
 const render = () => { renderInfo(); renderMain(); };
