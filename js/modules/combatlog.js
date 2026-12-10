@@ -256,8 +256,7 @@ function whoCell(name, extra, icon = true) {   // icon: a bracket icon (ships, N
 
 /* ---------- overview bracket icons ----------
    Ship, NPC and drone names -> overview bracket class, from sde.php?set=ships (extracted by cron/sde.php); the icons
-   are CCP's bracket icons (img/brackets/<class>.png, white glyphs used as a CSS mask: NPCs red as in game, players in
-   the text colour). Loaded in the background when the tool opens; without it (not extracted yet) there are no icons. */
+   are CCP's bracket icons (img/brackets/<class>.png, white glyphs used as a CSS mask, in the text colour). Loaded in the background when the tool opens; without it (not extracted yet) there are no icons. */
 let brackets = null;   // Map: name -> class
 async function loadBrackets() {
   try {
@@ -274,7 +273,7 @@ function bracket(name) {
   if (!brackets || !name) return "";
   const m = /^(.+?)((?:\[[^\]]*\])+)\((.+)\)$/.exec(name);
   const c = brackets.get(m ? m[3] : name);
-  return c ? `<i class="cl-br${m ? "" : " npc"}" style="-webkit-mask-image:url(img/brackets/${c}.png);mask-image:url(img/brackets/${c}.png)" title="${c.replace(/_/g, " ")}"></i>` : "";
+  return c ? `<i class="cl-br" style="-webkit-mask-image:url(img/brackets/${c}.png);mask-image:url(img/brackets/${c}.png)" title="${c.replace(/_/g, " ")}"></i>` : "";
 }
 
 // Sorts rows by the table's column (names A–Z / Z–A, numbers) and builds its clickable header.
