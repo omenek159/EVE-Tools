@@ -8,7 +8,7 @@ Multipurpose web app for EVE Online: a set of calculators behind one shell (head
 index.html               shell only: header (logo, price status, settings button), menu container, update bar, settings drawer, #views, #tip
 css/app.css              all styles; theme tokens at the top (light + dark)
 js/app.js                MODULES registry, menu, hash routing, lazy loading (a tool that fails to load after an update reloads the page once), settings, update check
-js/version.js            APP_VERSION "MAJOR.MINOR" — raise it on every release; open pages poll this file for the update bar
+js/version.js            APP_VERSION "YEAR.MONTH.MINOR" — set it on every release; open pages poll this file for the update bar
 link.php                 shared links: saves a tool's state in MySQL under an 8-character code (POST), returns it (GET)
 prices.php               serves the prices saved by cron/prices.php (cache/prices_*.json) + the app version; fetches from Fuzzwork only items it has never priced
 stats.php                visitor statistics (private, password): visitors, visits, peak hours, tools, markets, countries/cities, IP list
@@ -82,7 +82,7 @@ data/*.json              static data a module fetches (hand-maintained; game dat
 - Game data that changes with patches (type materials, batch sizes, skill/rig/structure bonuses) comes from this job, not from files in the repo; nothing in `cache/` is ever committed or deployed.
 - Outgoing requests from server jobs use User-Agent `EVE-Tools by omenek`.
 
-**Deploy:** `.github/workflows/deploy.yml` uploads over FTP(S) only when run by hand (GitHub → Actions → Deploy → Run workflow). Branch `main` goes to the live site (https://eve.omenek.pl); any other branch goes to the test site (https://evetest.omenek.pl). Pushing deploys nothing.
+**Deploy:** `.github/workflows/deploy.yml` uploads over FTP(S) only when started (GitHub → Actions → Deploy → Run workflow, or by Claude through the API, see Git → Deploying). Branch `main` goes to the live site (https://eve.omenek.pl); any other branch goes to the test site (https://evetest.omenek.pl). Pushing deploys nothing.
 
 **Visitor statistics:** every open page POSTs a heartbeat to `prices.php` (`beat=1`; POST to the price endpoint so ad blockers don't take it for a tracker) on load, on tab change, every 2 minutes while visible, and once with no tool when hidden or closed; `pv` is a random id per page load (memory only: no cookie, no storage), `r=1` when the browser had `eveTools.prices.v1` before (returning). `lib/usage.php` appends it to `cache/usage/<UTC day>.jsonl` with the IP address, device/browser/system from the User-Agent and the location from the GeoIP database; bots (User-Agent) are skipped. On the first beat of a UTC day and whenever stats.php opens, finished days are folded into `cache/usage/summary.json` (counts only, kept for good; per-day visitor ids until the month ends, then the month's distinct count) and raw files older than 30 days are deleted. A visit's time on a tool = time to its next beat, at most 150 s. `stats.php` (not in the menu) shows it behind a password (signed cookie for 30 days, 10 wrong passwords per IP per hour); times in UTC.
 
@@ -92,7 +92,7 @@ data/*.json              static data a module fetches (hand-maintained; game dat
 
 **Update bar:** the shell re-reads `js/version.js` (no-store) every 5 minutes and when the tab comes back; if its APP_VERSION is higher than the loaded one, it offers a reload.
 
-**Releasing:** raise `APP_VERSION` in `js/version.js` with every release (see Versioning below).
+**Releasing:** set `APP_VERSION` in `js/version.js` with every release (see Versioning below).
 
 Other rules:
 
@@ -108,7 +108,20 @@ Other rules:
 
 ## Git
 
-Ask the user before every commit and push.
+Ask the user before every commit and push, except:
+
+- **"test it"**: when the user says "test it" (or the like), commit the current work on the branch being worked on, push it, and deploy that branch to the test site, without asking again. Then tell them what was committed and when the deploy finished (or failed).
+- **After a merge into `main`**: once the user has agreed to merge into `main` (a release or an urgent fix), push `main` and deploy it to the live site right away; the merge's approval covers the deploy.
+
+### Deploying
+
+Start the Deploy workflow for a branch with:
+
+```
+gh api -X POST repos/omenek159/eve-tools/actions/workflows/deploy.yml/dispatches -f ref=<branch>
+```
+
+`main` goes live, any other branch to the test site. Then watch the run (`gh api "repos/omenek159/eve-tools/actions/runs?branch=<branch>&event=workflow_dispatch&per_page=1"`) until it finishes and report its result; on a failure, read the failed job's log and tell the user.
 
 ### Branches
 
@@ -121,8 +134,8 @@ Ask the user before every commit and push.
 
 - **New feature:** `feat-*` from `develop` → when finished, merge into `develop` → test `develop` on the test site → release.
 - **Small change:** commit it on `develop` → test on the test site → merge `develop` into the `feat-*` branches being worked on; it goes live with the next release.
-- **Release** (when the user says so): raise MINOR on `develop` → merge `develop` into `main` → run Deploy on `main` → merge `main` into the `feat-*` branches.
-- **Urgent fix to live:** `fix-*` from `main` → raise MINOR → test on the test site → merge into `main` → run Deploy on `main` → merge `main` into `develop` and every `feat-*` (otherwise the next release would undo the fix) → delete the `fix-*` branch.
+- **Release** (when the user says so): set the version on `develop` → merge `develop` into `main` → push and deploy `main` to live → merge `main` into the `feat-*` branches.
+- **Urgent fix to live:** `fix-*` from `main` → set the version → test on the test site → merge into `main` → push and deploy `main` to live → merge `main` into `develop` and every `feat-*` (otherwise the next release would undo the fix) → delete the `fix-*` branch.
 - **Bug in an unreleased feature:** fix it on its `feat-*` branch (merge that into `develop` again if it's already there).
 - Before working on a branch, fetch and update it: the user also commits from their own computer.
 - The test site shows whichever branch was deployed last; redeploy the branch being worked on after testing another one there.
@@ -131,14 +144,15 @@ Ask the user before every commit and push.
 
 ### Versioning
 
-`APP_VERSION` in `js/version.js` is `"MAJOR.MINOR"`. The site is public since 1.0 (2026-11-27).
+`APP_VERSION` in `js/version.js` is `"YEAR.MONTH.MINOR"` (since 2026-12-10; the site is public since 1.0, 2026-11-27).
 
-- **MINOR** +1 for every release, new features included, until the user says otherwise: raised on `develop` just before merging it into `main`, or on the `fix-*` branch for an urgent fix: `"1.3"` → `"1.4"`.
-- **MAJOR** is raised only when the user asks for it (MINOR back to 0: `"1.9"` → `"2.0"`). Visitor statistics shipped as 1.3 this way (2026-11-27).
+- **YEAR.MONTH** = the date (UTC) the release is deployed to live, no leading zero: `"2026.12.x"`, `"2027.1.x"`.
+- **MINOR** = 1 for the first release in that month, +1 for each later release in the same month: `"2026.12.1"` → `"2026.12.2"` → (January) `"2027.1.1"`. New features and fixes count the same.
+- Set on `develop` just before merging it into `main`, or on the `fix-*` branch for an urgent fix; look at the version on `main` to pick MINOR. If the release slips into a new month before it is deployed, set it again.
 - A change that doesn't touch the site (README, CLAUDE.md, comments only) doesn't change the version, so open pages aren't offered a pointless reload.
 - Feature branches and commits on `develop` between releases never change the version, so it only conflicts when it really changed on `main`.
-- The update bar only offers a reload when the server's version is *higher* than the page's.
-- Before the launch, MAJOR stayed 0 and every release raised MINOR (0.1 to 0.7, after the earlier 4.x/5.0 numbers).
+- The update bar only offers a reload when the server's version is *higher* than the page's (compared part by part, so `2026.12.1` is newer than the old `1.5`).
+- History: before the launch MAJOR stayed 0 and every release raised MINOR (0.1 to 0.7, after the earlier 4.x/5.0 numbers); from 1.0 to 1.5 (2026-11-27 to 2026-12) releases raised MINOR of `"MAJOR.MINOR"`.
 
 ## Testing
 

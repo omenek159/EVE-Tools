@@ -3,7 +3,7 @@
  * EVE Tools: price and version endpoint (used by the Mining calculator and the app's update check).
  *
  * GET prices.php?market=station:60003760&types=1230,62516,...[&since=<unix seconds>]
- * GET prices.php?version=1                     -> {"version":"4.1"} only
+ * GET prices.php?version=1                     -> {"version":"2026.12.1"} only
  * POST prices.php beat=1&pv=..&tool=..&m=..     -> 204; a visitor statistics heartbeat from js/app.js (lib/usage.php)
  * GET prices.php?adjusted=1&types=34,35,...    -> {"version","fetchedAt","data":{typeID: adjusted price}}
  *     CCP's adjusted prices (ESI), saved by the same job at most hourly; used for reprocessing tax.
@@ -29,8 +29,8 @@
  * Every reply also carries "version": the APP_VERSION line read from js/version.js next to this
  * script, so open pages can offer a reload when a newer version has been uploaded.
  *
- * Response: {"version":"4.1","market":"...","fetchedAt":<unix>,"jobAt":<unix|null>,"cached":true,"data":{...}}
- * Errors:   {"error":"message","version":"4.1"} with a 4xx/5xx status
+ * Response: {"version":"2026.12.1","market":"...","fetchedAt":<unix>,"jobAt":<unix|null>,"cached":true,"data":{...}}
+ * Errors:   {"error":"message","version":"2026.12.1"} with a 4xx/5xx status
  */
 
 const CACHE_DIR    = __DIR__ . '/cache';
@@ -46,9 +46,9 @@ const TOUCH_AFTER  = 86400;    // refresh an item's "last asked" at most this of
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
-function pageVersion(): ?string {                 // "MAJOR.MINOR", as written in js/version.js
+function pageVersion(): ?string {                 // "YEAR.MONTH.MINOR", as written in js/version.js
     $js = @file_get_contents(VERSION_FILE, false, null, 0, 4096);
-    if ($js === false || !preg_match('/APP_VERSION\s*=\s*["\']?(\d+(?:\.\d+)?)/', $js, $m)) return null;
+    if ($js === false || !preg_match('/APP_VERSION\s*=\s*["\']?(\d+(?:\.\d+)*)/', $js, $m)) return null;
     return $m[1];
 }
 function fail(int $code, string $msg): void {

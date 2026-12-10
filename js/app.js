@@ -157,15 +157,17 @@ renderPrices();
 
 /* ---------- update check ----------
    Re-read js/version.js from the server, bypassing the browser cache. When its APP_VERSION is newer than the one
-   this page loaded, offer a reload. Versions are "MAJOR.MINOR" (a plain "3" counts as "3.0"). */
+   this page loaded, offer a reload. Versions are "YEAR.MONTH.MINOR" (older ones "MAJOR.MINOR"; a missing part counts as 0). */
 const VERSION_URL = new URL("./version.js", import.meta.url);
 const SHELL_FILES = ["../index.html", "../css/app.css", "./app.js", "./shared.js", "./prices.js", "./links.js", "./version.js", "../data/ores.json", "../data/markets.json", "../data/rdf.json"];
 let lastCheck = 0, checking = false, noServer = false, dismissed = "";
-const VERSION_RE = /APP_VERSION\s*=\s*["']?(\d+(?:\.\d+)?)/;
-// Compare "MAJOR.MINOR" versions part by part (so 3.10 is newer than 3.9): >0 when a is newer than b.
+const VERSION_RE = /APP_VERSION\s*=\s*["']?(\d+(?:\.\d+)*)/;
+// Compare versions part by part (so 2026.12.10 is newer than 2026.12.9, and 2026.12.1 newer than the old 1.5):
+// >0 when a is newer than b.
 function cmpVersion(a, b) {
-  const [a1, a2 = 0] = String(a).split(".").map(Number), [b1, b2 = 0] = String(b).split(".").map(Number);
-  return a1 - b1 || a2 - b2;
+  const pa = String(a).split(".").map(Number), pb = String(b).split(".").map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) { const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d; }
+  return 0;
 }
 document.getElementById("appVer").textContent = APP_VERSION;
 
