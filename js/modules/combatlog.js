@@ -17,6 +17,19 @@ const tsOf = m => Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) / 1000;
 
 // Reads the log into events [{t, k, n, sub}] (k: dealt, taken, missOut, missIn, repIn, repOut, neutIn, scram, disrupt,
 // jam, bounty, unknown) and system visits [{name, from, to}]; summarize() adds them up for the whole log or one system.
+// The other side of a remote repair. A player is written "<b>Pilot</b> <b>Ship type</b> [CORP][ALLIANCE] - Ship name"
+// (each part in its own <font>/<color>), then " - <module>"; returned as "Pilot[CORP][ALLIANCE](Ship type)" like the
+// damage lines' players, with the module. Anything else (NPCs): "<who> - <module>" as written.
+function repWho(raw, rest) {
+  const i = rest.lastIndexOf(" - "), mod = i < 0 ? null : rest.slice(i + 3), whoTxt = i < 0 ? rest : rest.slice(0, i);
+  const b = [...raw.matchAll(/<b>([^<>]+)<\/b>/g)].map(m => m[1].trim());   // [amount, pilot, ship type] for a player
+  if (b.length >= 3 && whoTxt.startsWith(b[1] + " " + b[2])) {
+    const tickers = (whoTxt.slice(b[1].length + b[2].length + 1).match(/\[[^\]]*\]/g) || []).join("");
+    return [`${b[1]}${tickers || "[]"}(${b[2]})`, mod];
+  }
+  return [whoTxt, mod];
+}
+
 export function parseLog(text) {
   const lines = text.split(/\r\n|\r|\n/);
   const head = lines.slice(0, 8).join("\n");
@@ -59,8 +72,8 @@ export function parseLog(text) {
     if ((d = /^(.+?) misses you completely(?: - (.+))?$/.exec(txt))) { ev(t, "missIn", 0, null, d[1], d[2] || null); continue; }
     if ((d = /^Your (?:group of )?(.+?) misses (.+) completely(?: - (.+))?$/.exec(txt))) { ev(t, "missOut", 0, null, d[2], d[3] || d[1]); continue; }
     // "<n> remote armor repaired by <who> - <module>" (received) / "... to <who> ..." (given)
-    d = /^(\d+) remote (armor|shield|hull|structure|capacitor) \w+ (by|to) /.exec(txt);
-    if (d) { ev(t, d[3] === "by" ? "repIn" : "repOut", +d[1], d[2] === "structure" ? "hull" : d[2]); continue; }
+    d = /^(\d+) remote (armor|shield|hull|structure|capacitor) \w+ (by|to) (.+)$/.exec(txt);
+    if (d) { const [who, mod] = repWho(raw, d[4]); ev(t, d[3] === "by" ? "repIn" : "repOut", +d[1], d[2] === "structure" ? "hull" : d[2], who, mod); continue; }
     d = /^(\d+) GJ energy neutralized /.exec(txt);
     if (d && /^<color=0xffe57f7f>/i.test(raw)) { ev(t, "neutIn", +d[1]); continue; }
     if (/^Warp scramble attempt from .+ to you!$/.test(txt)) { ev(t, "scram"); continue; }
@@ -93,6 +106,7 @@ export function summarize(L, sys) {
   // Damage tables: your weapons and what you shot (dealt, with the weapons you used on each), and who shot you (taken,
   // with the weapons they used when the log names them).
   s.byWeapon = new Map(); s.byTarget = new Map(); s.byAttacker = new Map();
+  s.bySource = new Map();   // remote repairs received, per source: {name, cycles, hpCycles, shield, armor, hull, capacitor, hp, max, modules}
   const row = (map, name) => { let x = map.get(name); if (!x) map.set(name, x = { name, ...side(), weapons: new Set() }); return x; };
   const rep = (o, kind, n) => { const k = o[kind] ||= { total: 0, n: 0 }; k.total += n; k.n++; };
   const combat = [];
@@ -107,7 +121,15 @@ export function summarize(L, sys) {
       case "missOut": { s.dealt.misses++; row(s.byWeapon, e.w || "Unknown").misses++;
         const tg = row(s.byTarget, e.who); tg.misses++; if (e.w) tg.weapons.add(e.w); break; }
       case "missIn": { s.taken.misses++; const a = row(s.byAttacker, e.who); a.misses++; if (e.w) a.weapons.add(e.w); break; }
-      case "repIn": case "repOut": rep(s[e.k], e.sub, e.n); break;
+      case "repIn": {
+        rep(s.repIn, e.sub, e.n);
+        let x = s.bySource.get(e.who);
+        if (!x) s.bySource.set(e.who, x = { name: e.who, cycles: 0, hpCycles: 0, shield: 0, armor: 0, hull: 0, capacitor: 0, hp: 0, max: 0, modules: new Set() });
+        x.cycles++; x[e.sub] += e.n; if (e.w) x.modules.add(e.w);
+        if (e.sub !== "capacitor") { x.hp += e.n; x.hpCycles++; if (e.n > x.max) x.max = e.n; }   // capacitor is GJ, not HP
+        break;
+      }
+      case "repOut": rep(s.repOut, e.sub, e.n); break;
       case "neutIn": s.neutIn.total += e.n; s.neutIn.n++; break;
       case "scram": case "disrupt": case "jam": s.ewarIn[e.k]++; break;
       case "bounty": s.bounty.total += e.n; s.bounty.n++; break;
@@ -136,9 +158,9 @@ function fmtDur(sec) {
 }
 const fmtSize = b => b < 1024 * 1024 ? `${nf0.format(b / 1024)} KB` : `${(b / 1048576).toFixed(1)} MB`;
 const plural = (n, w) => `${nf0.format(n)} ${w}${n === 1 ? "" : "s"}`;
-const sum = o => Object.values(o).reduce((a, k) => a + k.total, 0);
+const sum = o => Object.entries(o).reduce((a, [k, v]) => k === "capacitor" ? a : a + v.total, 0);   // HP only: capacitor is GJ
 const REP_ORDER = ["shield", "armor", "hull", "capacitor"];
-const repSplit = o => REP_ORDER.filter(k => o[k]).map(k => `${k} ${nf0.format(o[k].total)}`).join(" · ");
+const repSplit = o => REP_ORDER.filter(k => o[k]).map(k => `${k} ${nf0.format(o[k].total)}${k === "capacitor" ? " GJ" : ""}`).join(" · ");
 
 /* ---------- page ---------- */
 const TEMPLATE = `
@@ -184,6 +206,12 @@ const TEMPLATE = `
           <div class="fold-body" id="clDamage"></div>
         </details>
       </section>
+      <section class="panel" id="clRepPanel" aria-labelledby="h-cl-rep" hidden>
+        <details class="fold" open>
+          <summary><h3 id="h-cl-rep">Repairs</h3><span class="sum" id="clRepSum"></span></summary>
+          <div class="fold-body" id="clRepairs"></div>
+        </details>
+      </section>
     </div>
   </div>`;
 
@@ -208,27 +236,52 @@ function tile(label, value, small, lead) {
 }
 
 let sysSel = "";   // the system picked in the dropdown ("" = all)
-const sorts = { weapon: ["total", true], target: ["total", true], attacker: ["total", true] };   // per table: [column, descending]
+const sorts = { weapon: ["total", true], target: ["total", true], attacker: ["total", true], source: ["hp", true] };   // per table: [column, descending]
 
-// "Name[TICKER](Ship)" (players) -> name with the ticker and ship in small text; NPC names as they are.
+// "Name[TICKER][ALLIANCE](Ship)" (players) -> name with the ticker and ship in small text; NPC names as they are.
 function whoCell(name, extra) {
-  const m = /^(.+?)\[([^\]]*)\]\((.+)\)$/.exec(name);
-  const sub = [m ? `[${m[2]}] ${m[3]}` : "", extra].filter(Boolean).map(esc).join(" · ");
+  const m = /^(.+?)((?:\[[^\]]*\])+)\((.+)\)$/.exec(name);
+  const sub = [m ? `${m[2] === "[]" ? "" : m[2] + " "}${m[3]}` : "", extra].filter(Boolean).map(esc).join(" · ");
   return `${esc(m ? m[1] : name)}${sub ? `<small>${sub}</small>` : ""}`;
 }
 
-function dmgTable(id, title, label, map, total, extraOf) {
+// Sorts rows by the table's column (names A–Z / Z–A, numbers) and builds its clickable header.
+function sortRows(id, rows, cols) {
   const [k, desc] = sorts[id];
-  const rows = [...map.values()].map(x => ({ ...x, avg: x.hits ? x.total / x.hits : 0, share: total ? x.total / total : 0 }));
   rows.sort((a, b) => k === "name" ? (desc ? b.name.localeCompare(a.name) : a.name.localeCompare(b.name)) : (desc ? b[k] - a[k] : a[k] - b[k]) || a.name.localeCompare(b.name));
-  const cols = [["name", label], ["hits", "Hits"], ["misses", "Misses"], ["total", "Damage"], ["avg", "Average"], ["max", "Max"], ["share", "Share"]];
-  const head = cols.map(([c, t]) => `<th data-sort="${c}" aria-sort="${c === k ? (desc ? "descending" : "ascending") : "none"}">${t}${c === k ? (desc ? " ▾" : " ▴") : ""}</th>`).join("");
+  return cols.map(([c, t]) => `<th data-sort="${c}" aria-sort="${c === k ? (desc ? "descending" : "ascending") : "none"}">${t}${c === k ? (desc ? " ▾" : " ▴") : ""}</th>`).join("");
+}
+const shareCell = sh => `<td><span class="share">${(sh * 100).toFixed(1)}%<span class="bar"><i style="width:${(sh * 100).toFixed(1)}%"></i></span></span></td>`;
+
+function dmgTable(id, title, label, map, total, extraOf) {
+  const rows = [...map.values()].map(x => ({ ...x, avg: x.hits ? x.total / x.hits : 0, share: total ? x.total / total : 0 }));
+  const head = sortRows(id, rows, [["name", label], ["hits", "Hits"], ["misses", "Misses"], ["total", "Damage"], ["avg", "Average"], ["max", "Max"], ["share", "Share"]]);
   const body = rows.length ? rows.map(x => `<tr><td class="cl-who">${whoCell(x.name, extraOf?.(x))}</td><td>${nf0.format(x.hits)}</td><td>${nf0.format(x.misses)}</td>
       <td>${nf0.format(x.total)}</td><td>${nf0.format(x.avg)}</td><td>${nf0.format(x.max)}</td>
-      <td><span class="share">${(x.share * 100).toFixed(1)}%<span class="bar"><i style="width:${(x.share * 100).toFixed(1)}%"></i></span></span></td></tr>`).join("")
+      ${shareCell(x.share)}</tr>`).join("")
     : `<tr><td colspan="7">None in this log${sysSel ? " in this system" : ""}.</td></tr>`;
   return `<h3 class="tbl-title">${title}</h3>
     <div class="tablewrap"><table class="data sortable cl-dmg" data-table="${id}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
+// Remote repairs received, per source: HP by type (columns only for types that occur), cycles, average and largest
+// HP cycle, share of the HP; capacitor (GJ) in its own column, outside the HP numbers.
+function repTable(map) {
+  const all = [...map.values()], totalHp = all.reduce((a, x) => a + x.hp, 0);
+  const types = REP_ORDER.filter(k => all.some(x => x[k]));
+  const hpTypes = types.filter(k => k !== "capacitor");
+  const rows = all.map(x => ({ ...x, avg: x.hpCycles ? x.hp / x.hpCycles : 0, share: totalHp ? x.hp / totalHp : 0 }));
+  const cap = k => k[0].toUpperCase() + k.slice(1);
+  // one HP type: its column is the total (sorts as "hp"); several: one column each plus Total HP
+  const cols = [["name", "Source"], ["cycles", "Cycles"], ...(hpTypes.length === 1 ? [["hp", cap(hpTypes[0])]] : [...hpTypes.map(k => [k, cap(k)]), ["hp", "Total HP"]]),
+    ["avg", "Average"], ["max", "Max"], ["share", "Share"],
+    ...(types.includes("capacitor") ? [["capacitor", "Capacitor GJ"]] : [])];
+  const head = sortRows("source", rows, cols);
+  const cell = (x, c) => c === "name" ? `<td class="cl-who">${whoCell(x.name, [...x.modules].filter(m => m !== x.name).join(", "))}</td>` : c === "share" ? shareCell(x.share) : `<td>${nf0.format(x[c])}</td>`;
+  const body = rows.length ? rows.map(x => `<tr>${cols.map(([c]) => cell(x, c)).join("")}</tr>`).join("")
+    : `<tr><td colspan="${cols.length}">No remote repairs received${sysSel ? " in this system" : " in this log"}.</td></tr>`;
+  return `<h3 class="tbl-title">By source (repairs received)</h3>
+    <div class="tablewrap"><table class="data sortable cl-dmg" data-table="source"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
 /* ---------- damage over time ----------
@@ -312,7 +365,7 @@ function renderChart() {
 
 function renderMain() {
   const f = cur;
-  $("clSumPanel").hidden = $("clChartPanel").hidden = $("clDmgPanel").hidden = !f;
+  $("clSumPanel").hidden = $("clChartPanel").hidden = $("clDmgPanel").hidden = $("clRepPanel").hidden = !f;
   chartData = null;
   if (!f) { $("clHead").innerHTML = `<h2>Combat log</h2><p class="sub" style="margin:0">Choose a game log to see what's in it.</p>`; return; }
   const L = f.log;
@@ -344,8 +397,8 @@ function renderMain() {
     <div class="tiles">
       ${tile("Damage dealt", nf0.format(S.dealt.total), sideSmall(S.dealt, perSec(S.dealt.total)), true)}
       ${tile("Damage taken", nf0.format(S.taken.total), sideSmall(S.taken, perSec(S.taken.total)), true)}
-      ${tile("Repairs received", nf0.format(repIn), repIn ? repSplit(S.repIn) : "none")}
-      ${tile("Repairs given", nf0.format(repOut), repOut ? repSplit(S.repOut) : "none")}
+      ${tile("Repairs received", nf0.format(repIn), Object.keys(S.repIn).length ? repSplit(S.repIn) : "none")}
+      ${tile("Repairs given", nf0.format(repOut), Object.keys(S.repOut).length ? repSplit(S.repOut) : "none")}
       ${tile("Neutralized on you", `${nf0.format(S.neutIn.total)} GJ`, S.neutIn.n ? plural(S.neutIn.n, "cycle") : "none")}
       ${tile("E-war on you", nf0.format(S.ewarIn.scram + S.ewarIn.disrupt + S.ewarIn.jam), ew.join(" · ") || "none")}
       ${tile("Bounties", S.bounty.total ? iskTip(S.bounty.total) : "0", S.bounty.n ? plural(S.bounty.n, "payout") : "none")}
@@ -360,6 +413,10 @@ function renderMain() {
     dmgTable("weapon", "By weapon (damage dealt)", "Weapon", S.byWeapon, S.dealt.total) +
     dmgTable("target", "By target (damage dealt)", "Target", S.byTarget, S.dealt.total, x => [...x.weapons].join(", ")) +
     dmgTable("attacker", "By attacker (damage taken)", "Attacker", S.byAttacker, S.taken.total, x => [...x.weapons].join(", "));
+
+  // Repairs
+  $("clRepSum").innerHTML = `received <b>${nf0.format(repIn)}</b> HP · <b>${nf0.format(S.bySource.size)}</b> source${S.bySource.size === 1 ? "" : "s"}`;
+  $("clRepairs").innerHTML = repTable(S.bySource);
 }
 
 const render = () => { renderInfo(); renderMain(); };
@@ -387,12 +444,14 @@ export function mount(el) {
   drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); openFile([...e.dataTransfer.files]); });
   let lastW = 0;
   new ResizeObserver(() => { const w = $("clChart").clientWidth; if (w && w !== lastW) { lastW = w; renderChart(); } }).observe($("clChart"));
-  $("clDamage").addEventListener("click", e => {
+  const onSort = e => {
     const th = e.target.closest("th[data-sort]"); if (!th) return;
     const id = th.closest("table").dataset.table, c = th.dataset.sort, st = sorts[id];
     if (st[0] === c) st[1] = !st[1]; else { st[0] = c; st[1] = c !== "name"; }
     renderMain();
-  });
+  };
+  $("clDamage").addEventListener("click", onSort);
+  $("clRepairs").addEventListener("click", onSort);
   $("clClose").addEventListener("click", () => { cur = null; $("clStatus").textContent = ""; render(); });
   render();
 }
