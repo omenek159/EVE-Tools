@@ -1,6 +1,6 @@
 // Combat log module: reads one EVE game log (Documents\EVE\logs\Gamelogs\*.txt) at a time in the browser and summarises it.
 // The file is read with the File API only: nothing is uploaded and nothing is saved.
-import { nf0, iskTip, esc } from "../shared.js";
+import { nf0, iskTip, esc, showTip, hideTip } from "../shared.js";
 
 /* ---------- parsing ----------
    A game log starts with a header ("Gamelog", "Listener: <character>", "Session Started: yyyy.mm.dd hh:mm:ss"),
@@ -95,12 +95,13 @@ export function summarize(L, sys) {
   const row = (map, name) => { let x = map.get(name); if (!x) map.set(name, x = { name, ...side(), weapons: new Set() }); return x; };
   const rep = (o, kind, n) => { const k = o[kind] ||= { total: 0, n: 0 }; k.total += n; k.n++; };
   const combat = [];
+  s.timeline = [];   // [{t, k: "dealt"|"taken", n}] for the damage-over-time chart
   for (const e of L.events) {
     if (!inSys(e.t)) continue;
     if (e.k !== "bounty") combat.push(e.t);
     switch (e.k) {
-      case "dealt": hit(s.dealt, e.n); hit(row(s.byWeapon, e.w || "Unknown"), e.n); break;
-      case "taken": { hit(s.taken, e.n); const a = row(s.byAttacker, e.who); hit(a, e.n); if (e.w) a.weapons.add(e.w); break; }
+      case "dealt": s.timeline.push(e); hit(s.dealt, e.n); hit(row(s.byWeapon, e.w || "Unknown"), e.n); break;
+      case "taken": { s.timeline.push(e); hit(s.taken, e.n); const a = row(s.byAttacker, e.who); hit(a, e.n); if (e.w) a.weapons.add(e.w); break; }
       case "missOut": s.dealt.misses++; row(s.byWeapon, e.w || "Unknown").misses++; break;
       case "missIn": { s.taken.misses++; const a = row(s.byAttacker, e.who); a.misses++; if (e.w) a.weapons.add(e.w); break; }
       case "repIn": case "repOut": rep(s[e.k], e.sub, e.n); break;
@@ -168,6 +169,12 @@ const TEMPLATE = `
           <div class="fold-body" id="clSummary"></div>
         </details>
       </section>
+      <section class="panel" id="clChartPanel" aria-labelledby="h-cl-chart" hidden>
+        <details class="fold" open>
+          <summary><h3 id="h-cl-chart">Damage over time</h3><span class="sum" id="clChartSum"></span></summary>
+          <div class="fold-body" id="clChart"></div>
+        </details>
+      </section>
       <section class="panel" id="clDmgPanel" aria-labelledby="h-cl-dmg" hidden>
         <details class="fold" open>
           <summary><h3 id="h-cl-dmg">Damage</h3><span class="sum" id="clDmgSum"></span></summary>
@@ -221,9 +228,89 @@ function dmgTable(id, title, label, map, total, extraOf) {
     <div class="tablewrap"><table class="data sortable cl-dmg" data-table="${id}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
+/* ---------- damage over time ----------
+   Damage per second, dealt and taken, in time bins from the first to the last hit in the log (or in the picked
+   system). The bin size is the smallest "round" one that keeps the chart under MAX_BINS bins, so a short fight shows
+   short fights in 5 s steps and a long session in minutes. SVG drawn at the panel's width; redrawn when the panel resizes.
+   Series colours (--cl-dealt / --cl-taken) checked with the dataviz palette validator for both themes. */
+const BIN_SIZES = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800];   // 5 s at least: weapons cycle every few seconds, so 1 s steps are mostly spikes
+const MAX_BINS = 240;
+const SERIES = [["dealt", "Dealt"], ["taken", "Taken"]];
+let chartData = null;   // the summary the chart shows (null = no file)
+
+function niceMax(v) {
+  if (!(v > 0)) return 10;
+  const p = 10 ** Math.floor(Math.log10(v)), f = v / p;
+  return [1, 1.2, 1.6, 2, 2.4, 3, 4, 5, 6, 8, 10].find(m => f <= m) * p;   // all divide by 4 for the grid lines
+}
+const hm = t => { const d = new Date(t * 1000); return `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`; };
+const hms = t => `${hm(t)}:${two(new Date(t * 1000).getUTCSeconds())}`;
+const fmtBin = b => b < 60 ? `${b} s` : `${b / 60} min`;
+
+function renderChart() {
+  const box = $("clChart"), S = chartData;
+  if (!S) return;
+  const tl = S.timeline;
+  if (!tl.length) {
+    $("clChartSum").textContent = "";
+    box.innerHTML = `<p class="sub" style="margin:0">No damage dealt or taken${sysSel ? " in this system" : " in this log"}.</p>`;
+    return;
+  }
+  const t0 = tl[0].t, t1 = tl.at(-1).t;
+  const bin = BIN_SIZES.find(b => (t1 - t0 + 1) / b <= MAX_BINS) || 3600;
+  const start = Math.floor(t0 / bin) * bin, n = Math.floor(t1 / bin) - start / bin + 1;
+  const val = { dealt: new Float64Array(n), taken: new Float64Array(n) };
+  for (const e of tl) val[e.k][Math.floor((e.t - start) / bin)] += e.n;
+  for (const k in val) for (let i = 0; i < n; i++) val[k][i] /= bin;   // per second
+  const peak = Math.max(...SERIES.map(([k]) => Math.max(...val[k])));
+  const ymax = niceMax(peak);
+
+  const cs = getComputedStyle(box), W = Math.max(320, box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)), H = 260, ml = 52, mr = 12, mt = 10, mb = 26, pw = W - ml - mr, ph = H - mt - mb;
+  const x = i => ml + (n === 1 ? pw / 2 : i / (n - 1) * pw), y = v => mt + ph - v / ymax * ph;
+  const grid = [0, .25, .5, .75, 1].map(f => `<line x1="${ml}" x2="${W - mr}" y1="${y(f * ymax)}" y2="${y(f * ymax)}" class="g${f ? "" : " base"}"/>
+      <text x="${ml - 8}" y="${y(f * ymax) + 4}" text-anchor="end">${nf0.format(f * ymax)}</text>`).join("");
+  // Time labels: about one per 110 px, on whole multiples of a round step.
+  const span = (n - 1) * bin || bin, step = [60, 120, 300, 600, 900, 1800, 3600, 7200].find(s => span / s <= pw / 110) || 14400;
+  let ticks = "";
+  if (span < 60) ticks = [0, n - 1].map(i => `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${hms(start + i * bin)}</text>`).join("");
+  else for (let t = Math.ceil(start / step) * step; t <= start + span; t += step)
+    ticks += `<text x="${x((t - start) / bin)}" y="${H - 6}" text-anchor="middle">${hm(t)}</text>`;
+  const line = k => [...val[k]].map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
+
+  $("clChartSum").innerHTML = `peak <b>${nf0.format(peak)}</b>/s · ${fmtBin(bin)} steps`;
+  box.innerHTML = `
+    <div class="legend cl-legend">${SERIES.map(([k, l]) => `<span><i class="cl-key cl-${k}"></i>${l}</span>`).join("")}
+      <span>Damage per second, averaged over ${fmtBin(bin)}; EVE time</span></div>
+    <svg class="cl-chart" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img"
+      aria-label="Damage per second over time: dealt peaks at ${nf0.format(Math.max(...val.dealt))}, taken at ${nf0.format(Math.max(...val.taken))}">
+      <g class="ax">${grid}${ticks}</g>
+      ${SERIES.map(([k]) => `<path d="${line(k)}" class="ln cl-${k}"/>`).join("")}
+      <g class="hov" hidden><line class="cross" y1="${mt}" y2="${mt + ph}"/>${SERIES.map(([k]) => `<circle r="4" class="cl-${k}"/>`).join("")}</g>
+      <rect class="hit" x="${ml}" y="${mt}" width="${pw}" height="${ph}"/>
+    </svg>`;
+
+  const svg = box.querySelector("svg"), hov = svg.querySelector(".hov"), cross = hov.querySelector("line"), dots = hov.querySelectorAll("circle");
+  const show = e => {
+    const r = svg.getBoundingClientRect(), px = e.clientX - r.left;
+    const i = Math.max(0, Math.min(n - 1, n === 1 ? 0 : Math.round((px - ml) / pw * (n - 1))));
+    hov.removeAttribute("hidden");   // SVG elements have no .hidden property
+    cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i));
+    SERIES.forEach(([k], j) => { dots[j].setAttribute("cx", x(i)); dots[j].setAttribute("cy", y(val[k][i])); });
+    const t = start + i * bin;
+    showTip(cross, `<h4>${bin < 60 ? hms(t) : hm(t)}${bin > 1 ? ` – ${bin < 60 ? hms(t + bin) : hm(t + bin)}` : ""} ET</h4>
+      <div class="grp">${SERIES.map(([k, l]) => `<span><i class="cl-key cl-${k}"></i>${l}</span><span class="v">${nf0.format(val[k][i])}/s</span>`).join("")}
+      <span>Total in this step</span><span class="v">${SERIES.map(([k]) => nf0.format(val[k][i] * bin)).join(" / ")}</span></div>`);
+  };
+  const hit = svg.querySelector(".hit");
+  hit.addEventListener("pointermove", show);
+  hit.addEventListener("pointerdown", show);
+  hit.addEventListener("pointerleave", () => { hov.setAttribute("hidden", ""); hideTip(); });
+}
+
 function renderMain() {
   const f = cur;
-  $("clSumPanel").hidden = $("clDmgPanel").hidden = !f;
+  $("clSumPanel").hidden = $("clChartPanel").hidden = $("clDmgPanel").hidden = !f;
+  chartData = null;
   if (!f) { $("clHead").innerHTML = `<h2>Combat log</h2><p class="sub" style="margin:0">Choose a game log to see what's in it.</p>`; return; }
   const L = f.log;
   if (sysSel && !L.systems.some(x => x.name === sysSel)) sysSel = "";
@@ -261,6 +348,9 @@ function renderMain() {
       ${tile("Bounties", S.bounty.total ? iskTip(S.bounty.total) : "0", S.bounty.n ? plural(S.bounty.n, "payout") : "none")}
     </div>`;
 
+  // Damage over time
+  chartData = S; renderChart();
+
   // Damage
   $("clDmgSum").innerHTML = `<b>${nf0.format(S.byWeapon.size)}</b> weapon${S.byWeapon.size === 1 ? "" : "s"} · <b>${nf0.format(S.byAttacker.size)}</b> attacker${S.byAttacker.size === 1 ? "" : "s"}`;
   $("clDamage").innerHTML =
@@ -291,6 +381,8 @@ export function mount(el) {
   drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
   drop.addEventListener("dragleave", () => drop.classList.remove("over"));
   drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); openFile([...e.dataTransfer.files]); });
+  let lastW = 0;
+  new ResizeObserver(() => { const w = $("clChart").clientWidth; if (w && w !== lastW) { lastW = w; renderChart(); } }).observe($("clChart"));
   $("clDamage").addEventListener("click", e => {
     const th = e.target.closest("th[data-sort]"); if (!th) return;
     const id = th.closest("table").dataset.table, c = th.dataset.sort, st = sorts[id];
