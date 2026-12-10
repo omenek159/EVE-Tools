@@ -5,7 +5,7 @@ Multipurpose web app for EVE Online: a set of calculators behind one shell (head
 ## Layout
 
 ```
-index.html               shell only: header (logo, price status, settings button), menu container, update bar, settings drawer, #views, #tip
+index.html               shell only: header (logo, price status, settings button), menu container, update bar, settings drawer, #views, site footer (LLM notice), #tip
 css/app.css              all styles; theme tokens at the top (light + dark)
 js/app.js                MODULES registry, menu, hash routing, lazy loading (a tool that fails to load after an update reloads the page once), settings, update check
 js/version.js            APP_VERSION "MAJOR.MINOR" — raise it on every release; open pages poll this file for the update bar
@@ -52,7 +52,7 @@ data/*.json              static data a module fetches (hand-maintained; game dat
 - Colours only via CSS variables; check both light and dark themes.
 - Numbers: monospace, tabular, right-aligned. ISK via `isk()` (1.2M / 3.40B).
 - Browser storage only through `store` in `shared.js` (it may be unavailable). Storage is per-browser convenience, never the only copy of something important.
-- No footers, except where a licence or a source needs a credit (`footer.note` in Incursions: the TLA waitlist, MIT; RDF's notes footer: the credit to BaneOfUtric's RDF spreadsheet, always shown; stats.php's footer: DB-IP, CC BY 4.0). Formulas, outside numbers and data sources are documented in the "Tools and sources" section below and in code comments, with their source; they are not shown on the page.
+- No footers, except the site footer (`.site-foot` in `index.html`: the "Created with the help of an LLM" notice, bottom right of every page) and where a licence or a source needs a credit (`footer.note` in Incursions: the TLA waitlist, MIT; RDF's notes footer: the credit to BaneOfUtric's RDF spreadsheet, always shown; stats.php's footer: DB-IP, CC BY 4.0). Formulas, outside numbers and data sources are documented in the "Tools and sources" section below and in code comments, with their source; they are not shown on the page.
 - Sending data to another tool: `sendTo(id, data)` from `shared.js` leaves it for that tool and opens its tab; the tool reads it with `takeFor(id)` at the end of `mount` and on the `eve:handoff` event.
 - Market prices only through `js/prices.js`: call `want(ids)` in `mount`, read `price(id)`, re-render on `on(fn)`. No market/basis pickers or price status inside modules: they live in Settings and the header.
 
