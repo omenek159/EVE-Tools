@@ -240,6 +240,7 @@ table.data tr.grade td:first-child{padding-left:22px}
 table.data tr.total td{font-weight:600;border-top:2px solid var(--fg);border-bottom:none}
 table.data.sortable th{cursor:pointer;user-select:none;white-space:nowrap}
 table.data.sortable th:hover{color:var(--fg)}
+table.data.sortable td:first-child{white-space:nowrap}
 .isk-full{cursor:help;text-decoration:underline dotted var(--muted);text-underline-offset:3px}
 table.data tr.grade td.hname{padding:2px 8px 2px 16px}
 table.data tr.grade.solo td.hname{padding:2px 8px 2px 4px}

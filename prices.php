@@ -7,6 +7,9 @@
  * GET prices.php?version=1                     -> {"version":"2026.12.1"} only
  * POST prices.php beat=1&pv=..&tool=..&m=..     -> 204; a visitor statistics heartbeat from js/app.js (lib/usage.php)
  * GET prices.php?adjusted=1&types=34,35,...    -> {"version","fetchedAt","data":{typeID: adjusted price}}
+ * POST prices.php live=1&market=..&types=..      -> {"version","market","data":{typeID:{sell,buy,at,exp,src}},"why"}
+ *     Live prices from ESI (lib/esi.php, for Appraisal): lowest sell and highest buy now, cached on the server
+ *     until ESI refreshes them (every 5 minutes); src "fw" = the Fuzzwork price instead, and "why" says why.
  *     CCP's adjusted prices (ESI), saved by the same job at most hourly; used for reprocessing tax.
  *
  * Serves the prices saved by the cron job cron/prices.php (Fuzzwork market aggregates, fetched for every
@@ -142,6 +145,14 @@ if (isset($in['adjusted'])) {
 $market = (string)($in['market'] ?? 'station:60003760');
 $markets = readJson(MARKETS_FILE) ?? [];
 if (!isset($markets[$market])) fail(400, 'Unknown market.');
+
+// ---- live prices from ESI (Appraisal) ----
+if (isset($in['live'])) {
+    require __DIR__ . '/lib/esi.php';
+    [$data, $why] = esiQuotes(CACHE_DIR, $market, $types, array_keys($markets));
+    echo json_encode(['version' => pageVersion(), 'market' => $market, 'data' => $data, 'why' => $why]);
+    exit;
+}
 
 $file = CACHE_DIR . '/prices_' . str_replace(':', '_', $market) . '.json';
 $c = readJson($file);

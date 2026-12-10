@@ -1,8 +1,9 @@
 // Appraisal: the market value of pasted items, like Janice: lowest sell, highest buy and split (halfway between).
 // Item names come from the server's SDE extract (sde.php?set=market: every item sold on the market, with its
-// packaged volume, kept current by cron/sde.php). Prices come from the app's shared price service (js/prices.js:
-// the market chosen in Settings; the price basis doesn't apply, all three are shown). Items the server has never
-// priced are fetched from Fuzzwork by prices.php on demand (see Hosting → Prices in CLAUDE.md).
+// packaged volume, kept current by cron/sde.php). Prices are live: ESI order books read by the server, at most
+// 5 minutes old (P.live: prices.php?live=1, lib/esi.php), for the market chosen in Settings; the price basis
+// doesn't apply, all three are shown. An item the server couldn't get from ESI gets the Fuzzwork price instead
+// (the app's usual prices, P.want / P.quote) and is marked "FW" (see Hosting → Live prices in CLAUDE.md).
 import { nf0, nf2, isk, fullIsk, esc, showTip, hideTip } from "../shared.js";
 import * as P from "../prices.js";
 import { leaveLink, linkUI, SHARE_BUTTON, LINK_NOTE } from "../links.js";
@@ -15,29 +16,41 @@ const TEMPLATE = `
     <span class="sub">What your items are worth on the market: lowest sell, highest buy and split</span>
   </div>
   ${LINK_NOTE}
-  <div class="mainc">
-    <section class="panel" aria-labelledby="h-ap-items">
-      <div class="head"><h2 id="h-ap-items">Items</h2><span class="sess-sum" id="pasteSum"></span></div>
-      <textarea id="paste" class="mono" spellcheck="false" aria-label="Items to appraise" style="height:160px"
-        placeholder="Paste items: an inventory or contract in list view (Ctrl+A, Ctrl+C), a fitting, or one item per line, with or without a quantity (Tritanium 1000, 5x Hobgoblin II)."></textarea>
-      <div class="scan-actions">
-        <button class="btn btn-primary" id="calc" type="button">Appraise</button>
-        <button class="btn" id="clear" type="button">Clear</button>
-        <span class="msg err" id="pasteErr" role="alert" hidden></span>
-      </div>
-    </section>
+  <div class="layout">
+    <aside class="side">
+      <section class="panel" aria-labelledby="h-ap-market">
+        <h2 id="h-ap-market">Market</h2>
+        <label class="fld">Prices from<select id="hub"></select></label>
+        <p class="note">The same market as in Settings: changing it here changes it for every tool.</p>
+      </section>
+    </aside>
 
-    <section class="panel" id="results" aria-labelledby="h-ap-out" hidden>
-      <h2 id="h-ap-out">Value</h2>
-      <div class="tiles" id="tiles"></div>
-      <div id="warns"></div>
-      <div class="tablewrap"><table class="data sortable" id="itemTable"></table></div>
-    </section>
+    <div class="mainc">
+      <section class="panel" id="results" aria-labelledby="h-ap-out" hidden>
+        <div class="head"><h2 id="h-ap-out">Value</h2>
+          <span class="scan-actions"><span class="sub" id="age" role="status"></span><button class="btn" id="refresh" type="button" disabled>Refresh prices</button></span></div>
+        <div class="tiles" id="tiles"></div>
+        <div id="warns"></div>
+        <div class="tablewrap"><table class="data sortable" id="itemTable"></table></div>
+      </section>
+
+      <section class="panel" aria-labelledby="h-ap-items">
+        <div class="head"><h2 id="h-ap-items">Items</h2><span class="sess-sum" id="pasteSum"></span></div>
+        <textarea id="paste" class="mono" spellcheck="false" aria-label="Items to appraise" style="height:160px"
+          placeholder="Paste items, one per line:&#10;an inventory or contract in list view (Ctrl+A, Ctrl+C),&#10;a fitting,&#10;or names with or without a quantity: Tritanium 1000, 5x Hobgoblin II"></textarea>
+        <div class="scan-actions">
+          <button class="btn btn-primary" id="calc" type="button">Appraise</button>
+          <button class="btn" id="clear" type="button">Clear</button>
+          <span class="msg err" id="pasteErr" role="alert" hidden></span>
+        </div>
+      </section>
+    </div>
   </div>`;
 
 /* ---------- state ---------- */
-let D, $, items = null, pasteText = "", link = null;
+let D, $, items = null, pasteText = "", link = null, render = () => {};
 let sortBy = "sellT", sortDesc = true;
+let live = {}, liveErr = "", loading = false, liveHub = null, seq = 0;   // live prices of the items (P.live), for liveHub
 
 /* ---------- paste ---------- */
 // Quantities: 1000, 1,000, 1.000, 1 000 (game and browser separators); with an optional x before or after (5x, x5).
@@ -90,14 +103,24 @@ const itemsText = list => list.map(([id, q]) => `${D.types[id][0]}\t${q}`).join(
 // A shortened ISK value (1.43B) that shows the exact amount on hover (see the tooltip in mount).
 const iskFull = v => v == null ? `<span class="muted">—</span>` : `<span class="isk-full" data-isk="${v}">${isk(v)}</span>`;
 
+/* ---------- prices ---------- */
+// Sell/buy of an item: the live price, or (no live price, or the server sent Fuzzwork's) the app's Fuzzwork copy.
+function quoteOf(id) {
+  const q = live[id];
+  if (q && q.src === "esi") return q;
+  const f = P.quote(id), at = P.status().at;
+  return { sell: f.sell, buy: f.buy, at: at ? at / 1000 : q?.at ?? null, src: "fw", why: q?.why || liveErr || "" };
+}
+const ago = s => { const m = Math.max(0, Math.round((Date.now() / 1000 - s) / 60)); return m < 1 ? "under a minute" : m < 90 ? `${m} min` : `${Math.round(m / 60)} h`; };
+
 /* ---------- calculation ---------- */
 function compute() {
   let sell = 0, buy = 0, split = 0, vol = 0, units = 0;
   const noSell = [], noBuy = [];
   const rows = items.list.map(({ id, qty }) => {
-    const [name, v] = D.types[id], q = P.quote(id);
+    const [name, v] = D.types[id], q = quoteOf(id);
     const sp = q.sell != null && q.buy != null ? (q.sell + q.buy) / 2 : null;
-    const r = { id, name, qty, vol: v * qty, sell: q.sell, buy: q.buy,
+    const r = { id, name, qty, vol: v * qty, sell: q.sell, buy: q.buy, src: q.src, at: q.at, why: q.why,
       sellT: q.sell == null ? null : q.sell * qty, buyT: q.buy == null ? null : q.buy * qty, splitT: sp == null ? null : sp * qty };
     if (r.sellT == null) noSell.push(name); else sell += r.sellT;
     if (r.buyT == null) noBuy.push(name); else buy += r.buyT;
@@ -106,6 +129,19 @@ function compute() {
     return r;
   });
   return { rows, sell, buy, split, vol, units, noSell, noBuy };
+}
+
+/** Get live prices for the pasted items (only those past ESI's refresh time are fetched again). */
+async function fetchLive() {
+  if (!items) return;
+  const n = ++seq, ids = items.list.map(e => e.id);
+  loading = true; liveErr = ""; liveHub = P.hub(); render();
+  try { const got = await P.live(ids); if (n === seq) live = got; }
+  catch (e) { if (n === seq) { live = {}; liveErr = e.message; } }
+  if (n !== seq) return;
+  loading = false;
+  P.want(ids.filter(id => live[id]?.src !== "esi"));   // fallback: the app's Fuzzwork prices (fetched on demand)
+  render();
 }
 
 /* ===================================================================== */
@@ -125,7 +161,15 @@ export async function mount(el) {
 
   el.innerHTML = TEMPLATE;
   $ = id => el.querySelector("#" + id);
-  P.on(() => render());
+  // Market: the app's one market (js/prices.js), so Settings and the header follow it.
+  const fillHub = () => {
+    const m = P.getMarkets(), sel = $("hub");
+    if (sel.options.length !== Object.keys(m).length) sel.innerHTML = Object.entries(m).map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("");
+    sel.value = P.hub();
+  };
+  $("hub").addEventListener("change", e => P.setHub(e.target.value));
+  P.ready.then(fillHub); fillHub();
+  P.on(() => { fillHub(); if (items && liveHub !== P.hub()) fetchLive(); else render(); });   // market changed in Settings: live prices for it
 
   function appraise() {
     pasteText = $("paste").value;
@@ -135,12 +179,14 @@ export async function mount(el) {
     err.hidden = !!items.list.length;
     err.textContent = items.list.length ? "" : pasteText.trim() ? "No item in the paste was recognised." : "Paste items first.";
     if (!items.list.length) items = null;
-    render();
+    live = {}; fetchLive(); render();
   }
   $("calc").addEventListener("click", appraise);
   $("paste").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); appraise(); } });
   $("paste").addEventListener("input", e => { pasteText = e.target.value; leaveLink("appraisal"); });
-  $("clear").addEventListener("click", () => { $("paste").value = pasteText = ""; items = null; $("pasteErr").hidden = true; leaveLink("appraisal"); render(); });
+  $("clear").addEventListener("click", () => { $("paste").value = pasteText = ""; items = null; live = {}; seq++; loading = false; $("pasteErr").hidden = true; leaveLink("appraisal"); render(); });
+  $("refresh").addEventListener("click", fetchLive);
+  setInterval(() => { if (items && !$("results").hidden) renderAge(); }, 15000);   // ages and the Refresh button
   $("itemTable").addEventListener("click", e => {
     const th = e.target.closest("th[data-sort]"); if (!th) return;
     const k = th.dataset.sort;
@@ -168,7 +214,19 @@ export async function mount(el) {
   });
 
   /* ----- results ----- */
-  function render() {
+  // How old the prices are, where they came from, and whether ESI has newer ones yet (Refresh prices).
+  function renderAge() {
+    const esi = items.list.map(e => live[e.id]).filter(q => q?.src === "esi"), now = Date.now() / 1000;
+    const due = items.list.some(e => !(live[e.id]?.src === "esi" && live[e.id].exp > now));
+    $("refresh").disabled = loading || !due;
+    $("refresh").title = loading ? "" : due ? "Get the latest prices from ESI" : `ESI has newer prices in ${Math.max(1, Math.ceil((Math.min(...esi.map(q => q.exp)) - now) / 60))} min`;
+    if (loading) { $("age").textContent = "Getting live prices from ESI…"; return; }
+    if (!esi.length) { $("age").textContent = "Fuzzwork prices (ESI not available)"; return; }
+    const old = Math.min(...esi.map(q => q.at)), young = Math.max(...esi.map(q => q.at));
+    const a = ago(old), b = ago(young);
+    $("age").textContent = `Live from ESI, ${a === b ? a : `${b} to ${a}`} old`;
+  }
+  render = function () {
     $("results").hidden = !items;
     $("pasteSum").innerHTML = items ? `<b>${nf0.format(items.list.length)}</b> item type${items.list.length === 1 ? "" : "s"}` : "";
     if (!items) return;
@@ -179,10 +237,14 @@ export async function mount(el) {
       + tile("Split", iskFull(c.split), "halfway between buy and sell", true)
       + tile("Volume", `${c.vol >= 100 ? nf0.format(c.vol) : nf2.format(c.vol)} m³`, `${nf0.format(c.units)} unit${c.units === 1 ? "" : "s"}, packaged`);
 
+    renderAge();
     const w = [], names = a => a.slice(0, 12).map(esc).join(", ") + (a.length > 12 ? ` and ${a.length - 12} more` : "");
-    const st = P.status();
-    if (!st.at) w.push(st.error ? esc(st.error) : "Loading prices…");
-    else {
+    const fw = c.rows.filter(r => r.src === "fw");
+    if (!loading && fw.length) {
+      const why = [...new Set(fw.map(r => r.why).filter(Boolean))].join("; ");
+      w.push(`${fw.length === c.rows.length ? "All items have" : `${fw.length} item${fw.length === 1 ? " has" : "s have"}`} Fuzzwork prices instead of live ones (marked FW${fw[0].at ? `, ${ago(fw[0].at)} old` : ""})${why ? `: ${esc(why)}` : ""}.`);
+    }
+    if (!loading) {                                  // while loading, the line next to Refresh prices says so
       if (c.noSell.length) w.push(`No sell orders on ${where}, left out of Sell and Split: ${names(c.noSell)}.`);
       const buyOnly = c.noBuy.filter(n => !c.noSell.includes(n));
       if (buyOnly.length) w.push(`No buy orders on ${where}, left out of Buy and Split: ${names(buyOnly)}.`);
@@ -198,7 +260,7 @@ export async function mount(el) {
     const cols = [["name", "Item"], ["qty", "Quantity"], ["vol", "m³"], ["sell", "Sell"], ["buy", "Buy"], ["sellT", "Sell total"], ["buyT", "Buy total"], ["splitT", "Split total"]];
     const money = v => v == null ? `<span class="muted">—</span>` : nf2.format(v);
     $("itemTable").innerHTML = `<thead><tr>${cols.map(([key, t]) => `<th data-sort="${key}" aria-sort="${key === k ? (sortDesc ? "descending" : "ascending") : "none"}">${t}${key === k ? (sortDesc ? " ▾" : " ▴") : ""}</th>`).join("")}</tr></thead><tbody>`
-      + rows.map(r => `<tr><td>${esc(r.name)}</td><td>${nf0.format(r.qty)}</td><td>${r.vol >= 100 ? nf0.format(r.vol) : nf2.format(r.vol)}</td>`
+      + rows.map(r => `<tr><td>${esc(r.name)}${r.src === "fw" && !loading ? ` <span class="mkt" title="Fuzzwork price${r.at ? `, ${ago(r.at)} old` : ""}: no live price from ESI${r.why ? ` (${esc(r.why)})` : ""}">FW</span>` : ""}</td><td>${nf0.format(r.qty)}</td><td>${r.vol >= 100 ? nf0.format(r.vol) : nf2.format(r.vol)}</td>`
         + `<td>${money(r.sell)}</td><td>${money(r.buy)}</td><td>${iskFull(r.sellT)}</td><td>${iskFull(r.buyT)}</td><td>${iskFull(r.splitT)}</td></tr>`).join("")
       + `<tr class="total"><td>Total</td><td>${nf0.format(c.units)}</td><td>${c.vol >= 100 ? nf0.format(c.vol) : nf2.format(c.vol)}</td><td></td><td></td><td>${iskFull(c.sell)}</td><td>${iskFull(c.buy)}</td><td>${iskFull(c.split)}</td></tr></tbody>`;
   }
