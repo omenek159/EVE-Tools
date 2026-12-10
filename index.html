@@ -86,6 +86,11 @@
       <span class="hint">Used by every tool. Prices are Fuzzwork market data, saved on the server when Fuzzwork publishes new data (about every 30 minutes); the page picks them up within a few minutes.</span>
     </div>
     <div class="grp">
+      <h2>Combat log</h2>
+      <label class="fld" style="max-width:200px">Fight gap (seconds)<input type="number" id="setFightGap" min="5" max="3600" step="1" inputmode="numeric"></label>
+      <span class="hint">A fight ends after this long with no combat line (damage, misses, repairs, neuts or e-war on you). Default 60.</span>
+    </div>
+    <div class="grp">
       <h2>Saved data</h2>
       <span class="hint">Your fleets, settings and inputs are kept in this browser only.</span>
       <div id="resetButtons" style="display:flex;flex-direction:column;gap:8px"></div>

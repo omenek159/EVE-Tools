@@ -1,5 +1,5 @@
 // App shell: module registry, menu, hash routing, lazy module loading, settings drawer.
-import { hideTip, store, esc } from "./shared.js";
+import { hideTip, store, esc, fightGap, setFightGap } from "./shared.js";
 import { APP_VERSION } from "./version.js";
 import * as P from "./prices.js";
 
@@ -15,6 +15,8 @@ const MODULES = [
   { id: "appraisal", label: "Appraisal", file: "./modules/appraisal.js",
     resetLabel: "Reset appraisal market", keys: ["eveTools.appraisal.v1"] },
   { id: "incursions", label: "Incursions", file: "./modules/incursions.js", keys: [] },   // saves nothing
+  { id: "combat-log", label: "Combat log", tag: "WIP", file: "./modules/combatlog.js",
+    resetLabel: "Reset combat log fight gap", keys: ["eveTools.combatlog.v1"] },   // only the fight gap (Settings)
   { id: "rdf", label: "RDF", tag: "WIP", file: "./modules/rdf.js",
     resetLabel: "Reset RDF Nanoswarm order", keys: ["eveTools.rdf.v2"] },
 ];
@@ -105,7 +107,7 @@ document.addEventListener("visibilitychange", () => beat(document.visibilityStat
 /* ---------- settings drawer ---------- */
 const drawer = document.getElementById("settings"), scrim = document.getElementById("scrim"), opener = document.getElementById("openSettings");
 const resetMsg = document.getElementById("resetMsg");
-function openSettings() { drawer.hidden = false; scrim.hidden = false; document.getElementById("closeSettings").focus(); }
+function openSettings() { gapIn.value = fightGap(); drawer.hidden = false; scrim.hidden = false; document.getElementById("closeSettings").focus(); }
 function closeSettings() { drawer.hidden = true; scrim.hidden = true; resetMsg.textContent = ""; opener.focus(); }
 opener.addEventListener("click", openSettings);
 document.getElementById("closeSettings").addEventListener("click", closeSettings);
@@ -114,6 +116,10 @@ addEventListener("keydown", e => { if (e.key === "Escape" && !drawer.hidden) clo
 
 document.querySelectorAll("#setTheme button").forEach(b => b.addEventListener("click", () => { APP.theme = b.dataset.theme; saveApp(); applyTheme(); }));
 
+// Combat log fight gap (shared.js): saved on change, Combat log re-renders on "eve:fightgap"
+const gapIn = document.getElementById("setFightGap");
+gapIn.addEventListener("change", () => { gapIn.value = setFightGap(gapIn.value); });
+
 const resets = document.getElementById("resetButtons");
 resets.innerHTML = LIVE.filter(m => m.resetLabel).map(m => `<button class="btn danger" type="button" data-reset="${m.id}">${m.resetLabel}</button>`).join("");
 resets.addEventListener("click", async e => {
@@ -121,6 +127,7 @@ resets.addEventListener("click", async e => {
   const m = LIVE.find(x => x.id === b.dataset.reset);
   m.keys.forEach(k => store.remove(k));
   if (loaded.has(m.id)) { try { (await loaded.get(m.id)).reset?.(); } catch (_) {} }
+  gapIn.value = fightGap();
   resetMsg.className = "msg ok"; resetMsg.textContent = `${m.label}: done.`;
 });
 

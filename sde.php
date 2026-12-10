@@ -4,13 +4,14 @@
  *
  * GET sde.php?set=reprocessing     -> cache/sde/reprocessing.json (format described in cron/sde.php)
  * GET sde.php?set=market           -> cache/sde/market.json (every market item: name, packaged volume)
+ * GET sde.php?set=ships            -> cache/sde/ships.json (ship, NPC and drone names by overview bracket class)
  *
  * The data changes only when CCP publishes a new SDE build, so replies carry an ETag (the build number and
  * extraction time) and the browser revalidates with a cheap 304.
  * Errors: {"error":"message"} with 404 (unknown set) or 503 (not extracted yet: the cron job hasn't run).
  */
 
-const SETS = ['reprocessing', 'market'];
+const SETS = ['reprocessing', 'market', 'ships'];
 const SDE_DIR = __DIR__ . '/cache/sde';
 
 header('Content-Type: application/json; charset=utf-8');

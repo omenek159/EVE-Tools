@@ -14,9 +14,10 @@
  *
  *   <site>/cache/sde/reprocessing.json   what the Reprocessing module needs (see extractReprocessing below)
  *   <site>/cache/sde/market.json         every item sold on the market, for Appraisal (see extractMarket below)
+ *   <site>/cache/sde/ships.json          ship, NPC and drone names -> overview bracket class, for Combat log (extractShips)
  *   <site>/cache/sde/state.json          {"build","released","checkedAt","extractedAt","error"}
  *
- * A new file replaces the old one only after it passes checks (validateReprocessing, validateMarket); the previous copy
+ * A new file replaces the old one only after it passes checks (validateReprocessing, validateMarket, validateShips); the previous copy
  * is kept as *.prev.json. The download and unpacked files are deleted afterwards.
  * Pages read the result through sde.php (cache/ itself isn't reachable from the web).
  *
@@ -181,6 +182,92 @@ function validateMarket(array $m): void {
     $check(($m['types'][587][0] ?? '') === 'Rifter' && ($m['types'][587][1] ?? 0) == 2500, 'Rifter, packaged 2,500 m³');
 }
 
+/*
+ * cache/sde/ships.json:
+ *   classes  {class: [names]}   English type names of ships (published), NPCs (category Entity) and drones/fighters,
+ *            by overview bracket class: the icons in img/brackets/<class>.png. ~6,700 names.
+ * The SDE has no bracket data (the client keeps it), so the class comes from the group:
+ *   - player ships: SHIP_GROUPS (group name -> class)
+ *   - NPCs: the first class word in the group name, bigger hulls first ("Fabricator Rogue Drone Battlecruiser",
+ *     "Irregular Frigate", "Asteroid Sansha's Nation Cruiser"); else the class of a published ship with the same
+ *     graphic (Triglavian "Abyssal Spaceship Entities": Damavik frigate, Vedmak cruiser, Leshak battleship)
+ *   - drones and fighters: their category
+ * Names that fit nothing (Sleepers, containers, some Abyssal NPCs) are left out: no icon. A name used by types of
+ * different classes keeps the first.
+ * Used by Combat log (sde.php?set=ships): a name in the log -> its bracket icon.
+ */
+const CAT_SHIP = 6, CAT_ENTITY = 11, CAT_DRONE = 18, CAT_FIGHTER = 87;
+const SHIP_GROUPS = [
+    'Frigate' => 'frigate', 'Assault Frigate' => 'frigate', 'Covert Ops' => 'frigate', 'Electronic Attack Ship' => 'frigate',
+    'Interceptor' => 'frigate', 'Logistics Frigate' => 'frigate', 'Prototype Exploration Ship' => 'frigate', 'Stealth Bomber' => 'frigate',
+    'Expedition Frigate' => 'mining_frigate', 'Corvette' => 'rookie',
+    'Destroyer' => 'destroyer', 'Command Destroyer' => 'destroyer', 'Interdictor' => 'destroyer', 'Tactical Destroyer' => 'destroyer',
+    'Cruiser' => 'cruiser', 'Combat Recon Ship' => 'cruiser', 'Flag Cruiser' => 'cruiser', 'Force Recon Ship' => 'cruiser',
+    'Heavy Assault Cruiser' => 'cruiser', 'Heavy Interdiction Cruiser' => 'cruiser', 'Logistics' => 'cruiser',
+    'Strategic Cruiser' => 'cruiser', 'Special Edition Yachts' => 'cruiser',
+    'Attack Battlecruiser' => 'battlecruiser', 'Combat Battlecruiser' => 'battlecruiser', 'Command Ship' => 'battlecruiser',
+    'Battleship' => 'battleship', 'Black Ops' => 'battleship', 'Marauder' => 'battleship',
+    'Carrier' => 'carrier', 'Command Carrier' => 'carrier', 'Force Auxiliary' => 'force_auxiliary',
+    'Dreadnought' => 'dreadnought', 'Lancer Dreadnought' => 'dreadnought', 'Supercarrier' => 'supercarrier', 'Titan' => 'titan',
+    'Hauler' => 'industrial', 'Blockade Runner' => 'industrial', 'Deep Space Transport' => 'industrial',
+    'Freighter' => 'industrial_capital', 'Jump Freighter' => 'industrial_capital', 'Capital Industrial Ship' => 'industrial_capital',
+    'Industrial Command Ship' => 'industrial_command_ship', 'Expedition Command Ship' => 'industrial_command_ship',
+    'Mining Barge' => 'mining_barge', 'Exhumer' => 'mining_barge', 'Capsule' => 'capsule', 'Shuttle' => 'shuttle',
+];
+const NPC_WORDS = [   // checked in this order (a word inside a later one must come after it)
+    'titan' => 'titan', 'supercarrier' => 'supercarrier', 'dreadnought' => 'dreadnought', 'force auxiliary' => 'force_auxiliary',
+    'carrier' => 'carrier', 'battleship' => 'battleship', 'battlecruiser' => 'battlecruiser', 'cruiser' => 'cruiser',
+    'destroyer' => 'destroyer', 'frigate' => 'frigate', 'freighter' => 'industrial_capital', 'hauler' => 'industrial',
+    'industrial' => 'industrial', 'transport' => 'industrial', 'mining barge' => 'mining_barge',
+    'sentry' => 'sentry_drone', 'fighter' => 'fighter', 'drone' => 'drone',
+    'structure' => 'structure', 'tower' => 'tower', 'battery' => 'structure', 'bunker' => 'structure', 'cache' => 'structure',
+    'station' => 'station', 'outpost' => 'station',
+];
+function extractShips(string $dir, array $sde): array {
+    $groups = [];   // groupID => [name, categoryID]
+    eachRow("$dir/groups.jsonl", function ($r) use (&$groups) { $groups[$r['_key']] = [en($r['name'] ?? ''), (int)($r['categoryID'] ?? 0)]; });
+    $want = [CAT_SHIP => 1, CAT_ENTITY => 1, CAT_DRONE => 1, CAT_FIGHTER => 1];
+    $rows = [];     // [name, groupID, categoryID, published, graphicID] in SDE order
+    eachRow("$dir/types.jsonl", function ($r) use (&$rows, $groups, $want) {
+        $g = (int)($r['groupID'] ?? 0); $cat = $groups[$g][1] ?? 0;
+        if (!isset($want[$cat])) return;
+        $name = en($r['name'] ?? '');
+        if ($name !== '') $rows[] = [$name, $g, $cat, !empty($r['published']), (int)($r['graphicID'] ?? 0)];
+    });
+    $byGraphic = [];   // graphicID => class of a published player ship with that graphic
+    foreach ($rows as [$name, $g, $cat, $pub, $gfx]) {
+        if ($cat === CAT_SHIP && $pub && $gfx && isset(SHIP_GROUPS[$groups[$g][0]]) && !isset($byGraphic[$gfx])) $byGraphic[$gfx] = SHIP_GROUPS[$groups[$g][0]];
+    }
+    $names = [];
+    foreach ($rows as [$name, $g, $cat, $pub, $gfx]) {
+        if (isset($names[$name])) continue;
+        $group = $groups[$g][0];
+        $class = null;
+        if ($cat === CAT_SHIP) $class = SHIP_GROUPS[$group] ?? null;
+        elseif ($cat === CAT_DRONE) $class = 'drone';
+        elseif ($cat === CAT_FIGHTER) $class = 'fighter';
+        else {
+            $low = strtolower($group);
+            foreach (NPC_WORDS as $word => $c) if (strpos($low, $word) !== false) { $class = $c; break; }
+            $class = $class ?? $byGraphic[$gfx] ?? null;
+        }
+        if ($class) $names[$name] = $class;
+    }
+    $classes = [];
+    foreach ($names as $name => $class) $classes[$class][] = $name;
+    ksort($classes);
+    foreach ($classes as &$list) sort($list, SORT_STRING);
+    return ['sde' => $sde, 'generatedAt' => time(), 'classes' => $classes];
+}
+function validateShips(array $s): void {
+    $check = function (bool $ok, string $what) { if (!$ok) throw new RuntimeException("check failed: $what"); };
+    $in = function (string $class, string $name) use ($s) { return in_array($name, $s['classes'][$class] ?? [], true); };
+    $check(array_sum(array_map('count', $s['classes'])) > 5000, 'fewer than 5000 names');
+    $check($in('frigate', 'Rifter') && $in('battlecruiser', 'Tornado') && $in('cruiser', 'Guardian') && $in('capsule', 'Capsule'), 'player ships');
+    $check($in('cruiser', 'Corrupted Divider') && $in('battleship', "Sansha's Direwight Stormlord"), 'NPCs by group name');
+    $check($in('frigate', 'Starving Damavik') && $in('battleship', 'Striking Leshak'), 'NPCs by graphic');
+}
+
 // ---------------------------------------------------------------------------------------------------------
 
 $lock = lockOrExit(SDE_DIR, 'run');
@@ -195,7 +282,8 @@ try {
     if (!$build) throw new RuntimeException('no build number in ' . LATEST_URL);
     $state['checkedAt'] = time();
 
-    if (!$force && $build === (int)$state['build'] && is_file(SDE_DIR . '/reprocessing.json') && is_file(SDE_DIR . '/market.json')) {
+    if (!$force && $build === (int)$state['build'] && is_file(SDE_DIR . '/reprocessing.json') && is_file(SDE_DIR . '/market.json')
+        && is_file(SDE_DIR . '/ships.json')) {
         sayV("SDE build $build: up to date");
         unset($state['error']);
     } else {
@@ -220,13 +308,17 @@ try {
         say('extracting market items');
         $market = extractMarket($tmp, $sde);
         validateMarket($market);
-        foreach (['reprocessing' => $repro, 'market' => $market] as $set => $data) {   // both checked: publish both
+        say('extracting ship classes');
+        $ships = extractShips($tmp, $sde);
+        validateShips($ships);
+        foreach (['reprocessing' => $repro, 'market' => $market, 'ships' => $ships] as $set => $data) {   // all checked: publish all
             $file = SDE_DIR . "/$set.json";
             if (is_file($file)) copy($file, SDE_DIR . "/$set.prev.json");
             writeJsonAtomic($file, $data);
         }
         say(sprintf('reprocessing.json: %d items, %d materials, %d rigs', count($repro['items']), count($repro['materials']), count($repro['rigs'])));
         say(sprintf('market.json: %d items', count($market['types'])));
+        say(sprintf('ships.json: %d names', array_sum(array_map('count', $ships['classes']))));
 
         $state = ['build' => $sde['build'], 'released' => $sde['released'], 'checkedAt' => time(), 'extractedAt' => time()];
     }
