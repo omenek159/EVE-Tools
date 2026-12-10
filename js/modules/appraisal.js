@@ -1,14 +1,17 @@
 // Appraisal: the market value of pasted items, like Janice: lowest sell, highest buy and split (halfway between).
 // Item names come from the server's SDE extract (sde.php?set=market: every item sold on the market, with its
 // packaged volume, kept current by cron/sde.php). Prices are live: ESI order books read by the server, at most
-// 5 minutes old (P.live: prices.php?live=1, lib/esi.php), for the market chosen in Settings; the price basis
-// doesn't apply, all three are shown. An item the server couldn't get from ESI gets the Fuzzwork price instead
-// (the app's usual prices, P.want / P.quote) and is marked "FW" (see Hosting → Live prices in CLAUDE.md).
-import { nf0, nf2, isk, fullIsk, esc, showTip, hideTip } from "../shared.js";
+// 5 minutes old (P.live: prices.php?live=1, lib/esi.php), for Appraisal's own market (Market panel, saved in
+// eveTools.appraisal.v1, independent of the app's market in Settings); the price basis doesn't apply, all three
+// are shown. An item the server couldn't get from ESI gets the price job's Fuzzwork price instead (from the
+// server; or, when Appraisal's market is the app's, the app's own copy, P.want / P.quote) and is marked "FW"
+// (see Hosting → Live prices in CLAUDE.md).
+import { nf0, nf2, isk, fullIsk, esc, showTip, hideTip, store } from "../shared.js";
 import * as P from "../prices.js";
 import { leaveLink, linkUI, SHARE_BUTTON, LINK_NOTE } from "../links.js";
 
 const SDE_URL = new URL("../../sde.php?set=market", import.meta.url);
+const KEY = "eveTools.appraisal.v1";                // {market}: Appraisal's own market
 
 const TEMPLATE = `
   <div class="head">
@@ -21,7 +24,6 @@ const TEMPLATE = `
       <section class="panel" aria-labelledby="h-ap-market">
         <h2 id="h-ap-market">Market</h2>
         <label class="fld">Prices from<select id="hub"></select></label>
-        <p class="note">The same market as in Settings: changing it here changes it for every tool.</p>
       </section>
     </aside>
 
@@ -48,9 +50,11 @@ const TEMPLATE = `
   </div>`;
 
 /* ---------- state ---------- */
-let D, $, items = null, pasteText = "", link = null, render = () => {};
+let D, $, items = null, pasteText = "", link = null, render = () => {}, reload = null;
 let sortBy = "sellT", sortDesc = true;
-let live = {}, liveErr = "", loading = false, liveHub = null, seq = 0;   // live prices of the items (P.live), for liveHub
+let live = {}, liveErr = "", loading = false, seq = 0;   // live prices of the items (P.live) on `market`
+let market = null, shared = false;   // Appraisal's market; shared: a shared link's market is shown (not saved)
+const ownMarket = () => { const m = store.getJSON(KEY, {})?.market; return m in P.getMarkets() ? m : P.hub(); };
 
 /* ---------- paste ---------- */
 // Quantities: 1000, 1,000, 1.000, 1 000 (game and browser separators); with an optional x before or after (5x, x5).
@@ -108,8 +112,9 @@ const iskFull = v => v == null ? `<span class="muted">—</span>` : `<span class
 function quoteOf(id) {
   const q = live[id];
   if (q && q.src === "esi") return q;
-  const f = P.quote(id), at = P.status().at;
-  return { sell: f.sell, buy: f.buy, at: at ? at / 1000 : q?.at ?? null, src: "fw", why: q?.why || liveErr || "" };
+  if (market !== P.hub()) return { sell: q?.sell ?? null, buy: q?.buy ?? null, at: q?.at ?? null, src: "fw", why: q?.why || liveErr || "" };
+  const f = P.quote(id), at = P.status().at;            // the app's copy: also has items Fuzzwork priced on demand
+  return { sell: f.sell ?? q?.sell ?? null, buy: f.buy ?? q?.buy ?? null, at: at ? at / 1000 : q?.at ?? null, src: "fw", why: q?.why || liveErr || "" };
 }
 const ago = s => { const m = Math.max(0, Math.round((Date.now() / 1000 - s) / 60)); return m < 1 ? "under a minute" : m < 90 ? `${m} min` : `${Math.round(m / 60)} h`; };
 
@@ -135,12 +140,12 @@ function compute() {
 async function fetchLive() {
   if (!items) return;
   const n = ++seq, ids = items.list.map(e => e.id);
-  loading = true; liveErr = ""; liveHub = P.hub(); render();
-  try { const got = await P.live(ids); if (n === seq) live = got; }
+  loading = true; liveErr = ""; render();
+  try { const got = await P.live(ids, market); if (n === seq) live = got; }
   catch (e) { if (n === seq) { live = {}; liveErr = e.message; } }
   if (n !== seq) return;
   loading = false;
-  P.want(ids.filter(id => live[id]?.src !== "esi"));   // fallback: the app's Fuzzwork prices (fetched on demand)
+  if (market === P.hub()) P.want(ids.filter(id => live[id]?.src !== "esi"));   // fallback: the app's Fuzzwork copy (fetched on demand)
   render();
 }
 
@@ -161,20 +166,24 @@ export async function mount(el) {
 
   el.innerHTML = TEMPLATE;
   $ = id => el.querySelector("#" + id);
-  // Market: the app's one market (js/prices.js), so Settings and the header follow it.
+  // Market: Appraisal's own (saved here), independent of the app's market in Settings.
   const fillHub = () => {
     const m = P.getMarkets(), sel = $("hub");
     if (sel.options.length !== Object.keys(m).length) sel.innerHTML = Object.entries(m).map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("");
-    sel.value = P.hub();
+    sel.value = market;
   };
-  $("hub").addEventListener("change", e => P.setHub(e.target.value));
-  P.ready.then(fillHub); fillHub();
-  P.on(() => { fillHub(); if (items && liveHub !== P.hub()) fetchLive(); else render(); });   // market changed in Settings: live prices for it
+  const setMarket = m => { market = m; live = {}; fillHub(); fetchLive(); render(); };
+  $("hub").addEventListener("change", e => {
+    shared = false; link.close(); leaveLink("appraisal");
+    store.setJSON(KEY, { market: e.target.value }); setMarket(e.target.value);
+  });
+  await P.ready; market = ownMarket(); fillHub();
+  reload = () => setMarket(ownMarket());
+  P.on(() => render());
 
   function appraise() {
     pasteText = $("paste").value;
     items = parsePaste(pasteText);
-    P.want(items.list.map(e => e.id));     // the server fetches prices it has never had
     const err = $("pasteErr");
     err.hidden = !!items.list.length;
     err.textContent = items.list.length ? "" : pasteText.trim() ? "No item in the paste was recognised." : "Paste items first.";
@@ -201,16 +210,19 @@ export async function mount(el) {
   });
   $("results").addEventListener("mouseout", e => { if (e.target.closest("[data-isk]")) hideTip(); });
 
-  /* ----- shared links: the appraised items; the visitor's own market and current prices ----- */
+  /* ----- shared links: the appraised items and the sender's market (shown, not saved), at current prices ----- */
   link = linkUI(el, "appraisal", {
-    getState: () => items ? { v: 1, items: items.list.map(e => [+e.id, e.qty]), m: P.hub() } : [null, "Appraise some items first."],
+    // `market` (not `m`): Appraisal's own market is part of what the link shows, so no "you see another market" note.
+    getState: () => items ? { v: 1, items: items.list.map(e => [+e.id, e.qty]), market } : [null, "Appraise some items first."],
     apply: st => {
+      const m = st.market ?? st.m;
+      if (m in P.getMarkets()) { shared = true; market = m; live = {}; fillHub(); }
       const list = (Array.isArray(st.items) ? st.items : []).filter(x => Array.isArray(x) && D.types[x[0]] && Number.isInteger(x[1]) && x[1] > 0);
       $("paste").value = pasteText = itemsText(list);
       appraise();
     },
-    what: "the sender's items, at today's prices.",
-    buttons: [["Cancel", () => { link.close(); leaveLink("appraisal"); $("clear").click(); }]],
+    what: "the sender's items and market, at today's prices. Your own market choice is unchanged.",
+    buttons: [["Cancel", () => { link.close(); leaveLink("appraisal"); $("clear").click(); if (shared) { shared = false; setMarket(ownMarket()); } }]],
   });
 
   /* ----- results ----- */
@@ -230,7 +242,7 @@ export async function mount(el) {
     $("results").hidden = !items;
     $("pasteSum").innerHTML = items ? `<b>${nf0.format(items.list.length)}</b> item type${items.list.length === 1 ? "" : "s"}` : "";
     if (!items) return;
-    const c = compute(), where = esc(P.hubName());
+    const c = compute(), where = esc(P.hubName(market));
     const tile = (label, v, small = "", lead = false) => `<div class="tile${lead ? " lead" : ""}"><span>${label}</span><b>${v}</b>${small ? `<small>${small}</small>` : ""}</div>`;
     $("tiles").innerHTML = tile("Sell", iskFull(c.sell), `lowest sell, ${where}`)
       + tile("Buy", iskFull(c.buy), `highest buy, ${where}`)
@@ -267,4 +279,5 @@ export async function mount(el) {
 }
 
 export function openLink(id) { return link?.open(id); }
+export function reset() { reload?.(); }
 export function unsavedNote() { return pasteText.trim() ? "pasted items" : null; }

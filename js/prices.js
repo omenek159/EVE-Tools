@@ -151,25 +151,24 @@ export async function sync() {
   }
 }
 /* ---------- live prices (ESI, through prices.php?live=1) ---------- */
-let liveCache = { hub: null, data: {} };            // {typeID: {sell, buy, at, exp, src, why?}} for one market
+const liveCache = {};                               // {market: {typeID: {sell, buy, at, exp, src, why?}}}
 
 /**
- * Live lowest sell and highest buy of `ids` on the current market: {typeID: {sell, buy, at (unix s: when ESI
+ * Live lowest sell and highest buy of `ids` on `market` (default: the app's market; Appraisal passes its own): {typeID: {sell, buy, at (unix s: when ESI
  * produced them), exp (unix s: when ESI has newer ones), src: "esi" | "fw", why?}}. src "fw": the server
  * couldn't get it from ESI (why says why) and sent the price job's Fuzzwork price. Asks the server only for items
  * past their `exp`. Throws an Error with a message for the page when the server can't be reached.
  */
-export async function live(ids) {
-  if (liveCache.hub !== S.hub) liveCache = { hub: S.hub, data: {} };
-  const c = liveCache, now = Date.now() / 1000;
-  const due = [...new Set(ids.map(String))].filter(id => !(c.data[id]?.exp > now));
+export async function live(ids, market = S.hub) {
+  const c = liveCache[market] || (liveCache[market] = {}), now = Date.now() / 1000;
+  const due = [...new Set(ids.map(String))].filter(id => !(c[id]?.exp > now));
   for (let i = 0; i < due.length; i += LIVE_PART) {
     let json;
-    try { json = await post(new URLSearchParams({ live: 1, market: c.hub, types: due.slice(i, i + LIVE_PART).join(",") }), 90); }
+    try { json = await post(new URLSearchParams({ live: 1, market, types: due.slice(i, i + LIVE_PART).join(",") }), 90); }
     catch (e) { throw new Error(errText(e)); }
-    for (const [id, q] of Object.entries(json.data || {})) c.data[id] = q.src === "fw" && json.why ? { ...q, why: json.why } : q;
+    for (const [id, q] of Object.entries(json.data || {})) c[id] = q.src === "fw" && json.why ? { ...q, why: json.why } : q;
   }
-  return Object.fromEntries(ids.map(id => [id, c.data[id]]).filter(([, q]) => q));
+  return Object.fromEntries(ids.map(id => [id, c[id]]).filter(([, q]) => q));
 }
 
 /** "Try again" after an error. */
