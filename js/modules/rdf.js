@@ -2,7 +2,7 @@
 // The Fabricator holds m × n(n+1)/2 data after wave n is cleared (wave n adds m × n); m = class unit U × threat
 // multiplier T. Threat comes from the Rampancy of the ships on grid. Mechanics: patch notes 23.02 and 24.01
 // (2026-09-22 data increase); U and T from in-game cargo scans (corp sheet "Rampant Drone Science"), see below.
-import { nf0, isk, esc, store } from "../shared.js";
+import { nf0, isk, iskTip, esc, store } from "../shared.js";
 import * as P from "../prices.js";
 import { leaveLink, linkUI, SHARE_BUTTON, LINK_NOTE } from "../links.js";
 
@@ -226,15 +226,15 @@ function drones() {
 
 function renderLoot() {
   const t = drones();
-  $("#lootSum").innerHTML = loot.length ? `<b>${nf0.format(t.count)}</b> drone${t.count === 1 ? "" : "s"} · <b>${isk(t.value)}</b>` : "paste your cargo to add drones to the payout";
+  $("#lootSum").innerHTML = loot.length ? `<b>${nf0.format(t.count)}</b> drone${t.count === 1 ? "" : "s"} · <b>${iskTip(t.value)}</b>` : "paste your cargo to add drones to the payout";
   $("#lootNote").textContent = [ignored ? `${nf0.format(ignored)} other line${ignored === 1 ? "" : "s"} ignored` : "",
     t.unpriced ? `${nf0.format(t.unpriced)} drone${t.unpriced === 1 ? " has" : "s have"} no price on ${P.hubName()}` : ""].filter(Boolean).join(" · ");
   $("#lootWrap").hidden = !loot.length;
   if (!loot.length) { $("#lootTable").innerHTML = ""; return; }
   $("#lootTable").innerHTML = `<thead><tr><th>Drone</th><th>Qty</th><th>Size</th><th>Unit price</th><th>Value</th></tr></thead>
     <tbody>${loot.map(d => { const pr = P.price(d.id); return `<tr><td>${esc(d.name)}</td><td>${nf0.format(d.qty)}</td><td>${SIZES[d.vol] || ""}</td>
-      <td>${pr == null ? "no price" : isk(pr)}</td><td>${pr == null ? "—" : isk(pr * d.qty)}</td></tr>`; }).join("")}
-    <tr class="total"><td>Total</td><td>${nf0.format(t.count)}</td><td>${nf0.format(t.vol)} m³</td><td></td><td>${isk(t.value)}</td></tr></tbody>`;
+      <td>${pr == null ? "no price" : iskTip(pr)}</td><td>${pr == null ? "—" : iskTip(pr * d.qty)}</td></tr>`; }).join("")}
+    <tr class="total"><td>Total</td><td>${nf0.format(t.count)}</td><td>${nf0.format(t.vol)} m³</td><td></td><td>${iskTip(t.value)}</td></tr></tbody>`;
 }
 function onPaste() {
   const r = parseLoot($("#lootPaste").value);
@@ -316,10 +316,10 @@ function renderTiles() {
   const gainNext = n < MAX_WAVE ? waveGain(mm, n + 1) : 0;
   $("#tiles").innerHTML = `
     <div class="tile lead"><span>Data after wave ${n}</span><b>${nf0.format(tot)}</b><small>${nf0.format(tot * VOLUME)} m³</small></div>
-    <div class="tile lead"><span>Worth</span><b>${isk(val)}</b><small>${nf0.format(PRICE)} ISK per unit</small></div>
-    ${loot.length ? `<div class="tile"><span>Drones</span><b>${isk(dr.value)}</b><small>${nf0.format(dr.count)} drones · ${nf0.format(dr.vol)} m³</small></div>` : ""}
-    <div class="tile"><span>Per pilot</span><b>${p ? isk(all / p) : "0"}</b><small>${p ? `${p} pilot${p === 1 ? "" : "s"} · ${nf0.format(tot / p)} data${loot.length ? ` · incl. ${isk(dr.value / p)} drones` : ""}` : "no ships on grid"}</small></div>
-    <div class="tile"><span>Next wave adds</span><b>${n < MAX_WAVE ? isk(gainNext * PRICE) : "—"}</b><small>${n < MAX_WAVE ? `${nf0.format(gainNext)} data · ${p ? isk(gainNext * PRICE / p) : "0"} per pilot` : "last wave"}</small></div>`;
+    <div class="tile lead"><span>Worth</span><b>${iskTip(val)}</b><small>${nf0.format(PRICE)} ISK per unit</small></div>
+    ${loot.length ? `<div class="tile"><span>Drones</span><b>${iskTip(dr.value)}</b><small>${nf0.format(dr.count)} drones · ${nf0.format(dr.vol)} m³</small></div>` : ""}
+    <div class="tile"><span>Per pilot</span><b>${p ? iskTip(all / p) : "0"}</b><small>${p ? `${p} pilot${p === 1 ? "" : "s"} · ${nf0.format(tot / p)} data${loot.length ? ` · incl. ${iskTip(dr.value / p)} drones` : ""}` : "no ships on grid"}</small></div>
+    <div class="tile"><span>Next wave adds</span><b>${n < MAX_WAVE ? iskTip(gainNext * PRICE) : "—"}</b><small>${n < MAX_WAVE ? `${nf0.format(gainNext)} data · ${p ? iskTip(gainNext * PRICE / p) : "0"} per pilot` : "last wave"}</small></div>`;
   $("#copyRow").textContent = `Copy wave ${n}`;
 }
 
@@ -332,7 +332,7 @@ function renderTable() {
       return `<tr${w === n ? ` class="cur" aria-selected="true"` : ` aria-selected="false"`} data-wave="${w}" tabindex="0">
         <td>${w}${SWARM_WAVES.has(w) ? ` <span class="pill swarm" title="Two Nanoswarms become vulnerable on this wave">Nanoswarm</span>` : ""}</td>
         <td>${nf0.format(waveGain(mm, w))}</td><td>${nf0.format(d)}</td>
-        <td>${isk(d * PRICE)}</td><td>${p ? isk(d * PRICE / p) : "-"}</td>
+        <td>${iskTip(d * PRICE)}</td><td>${p ? iskTip(d * PRICE / p) : "-"}</td>
         <td><span class="share">${pct(sh)}<span class="bar"><i style="width:${pct(sh)}"></i></span></span></td></tr>`;
     }).join("")}</tbody>`;
 }

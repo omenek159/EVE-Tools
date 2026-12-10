@@ -6,7 +6,7 @@
 // are shown. An item the server couldn't get from ESI gets the price job's Fuzzwork price instead (from the
 // server; or, when Appraisal's market is the app's, the app's own copy, P.want / P.quote) and is marked "FW"
 // (see Hosting → Live prices in CLAUDE.md).
-import { nf0, nf2, isk, fullIsk, esc, showTip, hideTip, store } from "../shared.js";
+import { nf0, nf2, iskTip, esc, store } from "../shared.js";
 import * as P from "../prices.js";
 import { leaveLink, linkUI, SHARE_BUTTON, LINK_NOTE } from "../links.js";
 
@@ -104,8 +104,8 @@ function parsePaste(text) {
 // Items as "name<tab>quantity" lines (what a shared link's paste box shows).
 const itemsText = list => list.map(([id, q]) => `${D.types[id][0]}\t${q}`).join("\n");
 
-// A shortened ISK value (1.43B) that shows the exact amount on hover (see the tooltip in mount).
-const iskFull = v => v == null ? `<span class="muted">—</span>` : `<span class="isk-full" data-isk="${v}">${isk(v)}</span>`;
+// A shortened ISK value (1.43B) that shows the exact amount on hover (iskTip in shared.js).
+const iskFull = v => v == null ? `<span class="muted">—</span>` : iskTip(v);
 
 /* ---------- prices ---------- */
 // Sell/buy of an item: the live price, or (no live price, or the server sent Fuzzwork's) the app's Fuzzwork copy.
@@ -202,13 +202,6 @@ export async function mount(el) {
     if (k === sortBy) sortDesc = !sortDesc; else { sortBy = k; sortDesc = k !== "name"; }
     render();
   });
-
-  // Exact amount of a shortened value, on hover (and on tap: touch browsers send mouseover).
-  $("results").addEventListener("mouseover", e => {
-    const v = e.target.closest("[data-isk]");
-    if (v) showTip(v, fullIsk(+v.dataset.isk), { below: true });
-  });
-  $("results").addEventListener("mouseout", e => { if (e.target.closest("[data-isk]")) hideTip(); });
 
   /* ----- shared links: the appraised items and the sender's market (shown, not saved), at current prices ----- */
   link = linkUI(el, "appraisal", {

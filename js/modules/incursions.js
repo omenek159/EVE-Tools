@@ -1,6 +1,6 @@
 // Incursion ISK/h Calculator module — ISK/h from the in-game wallet journal.
 // Logic rewritten from tla-waitlist frontend/src/Pages/ISKh.js (MIT, github.com/luna-duclos/tla-waitlist).
-import { isk, esc, store } from "../shared.js";
+import { iskTip, esc, store } from "../shared.js";
 import { createLink, copyText, leaveLink, linkUI, SHARE_BUTTON, LINK_NOTE } from "../links.js";
 
 const OLD_KEY = "eveTools.incursions.v2";   // earlier versions saved the pasted journal here; removed on load
@@ -197,7 +197,7 @@ export function mount(el) {
   }
 
   let rows = `<tr class="colh"><th>Site</th><th>Base ISK</th><th>LP</th><th>Grid</th></tr>`;
-  for (const [n, i, lp, g] of SITES) rows += `<tr><td class="name">${n}</td><td class="n">${isk(i)}</td><td class="n">${fmtN(lp)}</td><td class="n">${g}</td></tr>`;
+  for (const [n, i, lp, g] of SITES) rows += `<tr><td class="name">${n}</td><td class="n">${iskTip(i)}</td><td class="n">${fmtN(lp)}</td><td class="n">${g}</td></tr>`;
   $("incRef").innerHTML = rows;
 
   update = () => {
