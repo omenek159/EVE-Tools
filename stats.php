@@ -129,6 +129,13 @@ if (!signedIn($auth)) {
 }
 
 // ---------------------------------------------------------------- data
+// the statistics database (lib/usage.php) can fail anywhere below: show what went wrong instead of a blank page
+set_exception_handler(function (Throwable $e) {
+    while (ob_get_level()) ob_end_clean();
+    error_log('stats.php: ' . $e->getMessage());
+    page('Statistics', '<div class="panel stats-login"><h1>Statistics</h1><p class="msg err" role="alert">The statistics database '
+        . 'can&rsquo;t be read right now.</p><p class="sub">' . h($e->getMessage()) . '</p></div>');
+});
 usageHousekeep(__DIR__);
 $sum   = usageReadSummary(__DIR__);
 $now   = time();

@@ -108,13 +108,10 @@ function touchRequests(array $ids): void {
 // ---- visitor statistics heartbeat (POST beat=1; see lib/usage.php): answered at once, logged, no reply body ----
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && isset($_POST['beat'])) {
     http_response_code(204);
+    ignore_user_abort(true);
+    if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();   // the page doesn't wait for the database
     require __DIR__ . '/lib/usage.php';
-    $newDay = usageLog(__DIR__);
-    if ($newDay) {                                  // first beat of a UTC day: fold yesterday, drop old raw logs
-        ignore_user_abort(true);
-        if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
-        usageHousekeep(__DIR__);
-    }
+    if (usageLog(__DIR__)) usageHousekeep(__DIR__);   // first beat of a UTC day: fold yesterday, drop old raw beats
     exit;
 }
 

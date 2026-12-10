@@ -4,7 +4,7 @@
  *
  * Every open page sends a heartbeat (POST prices.php, beat=1; see js/app.js) when it loads, when its tool tab
  * changes, every 2 minutes while it is visible, and once when it is hidden or closed (empty tool). Each one is
- * appended as a line of JSON to
+ * stored in MySQL (see "storage" below) or, on an instance not moved to it yet, appended as a line of JSON to
  *
  *   cache/usage/<YYYY-MM-DD>.jsonl   (UTC day)
  *   {"t":unix,"pv":page load id,"ip","tool","m":market,"n":1 first beat of the page load,"r":1 browser seen before,
@@ -62,8 +62,86 @@ function usageAgent(string $ua): array {
     return ['dev' => $dev, 'br' => $br, 'os' => $os];
 }
 
+// ---------------------------------------------------------------- storage: MySQL or files
+/*
+ * MySQL (lib/db.php) holds the statistics once cache/db.json has "usage": true (set by cron/db-setup.php on a new
+ * database, or by cron/usage-import.php, which moves an instance's files into the database). Tables, named with
+ * the prefix "usagePrefix" from db.json (default "usage_"; live and test sharing one database need different ones):
+ *   <prefix>beats   one row per heartbeat (the fields above, plus day = UTC day); kept USAGE_RAW_DAYS days
+ *   <prefix>days    day, data = daySummary() as JSON; kept for good
+ *   <prefix>months  month, visitors (distinct visitors of a finished month)
+ * Without it, the files in cache/usage/ as described above. If the database can't be reached, heartbeats are dropped.
+ */
+
+/** The statistics database ([PDO, table prefix]) when it is in use, else null. Throws if it can't be reached. */
+function usageDb(string $site): ?array {
+    static $cache = [];
+    if (array_key_exists($site, $cache)) return $cache[$site];
+    require_once __DIR__ . '/db.php';
+    $c = dbConfig($site);
+    if (!$c || empty($c['usage'])) return $cache[$site] = null;
+    return $cache[$site] = [dbConnect($c), usagePrefix($c)];
+}
+function usagePrefix(array $c): string {
+    $p = (string)($c['usagePrefix'] ?? 'usage_');
+    return preg_match('/^[a-z][a-z0-9_]{0,31}$/', $p) ? $p : 'usage_';
+}
+const USAGE_FIELDS = ['dev', 'br', 'os', 'cc', 'country', 'region', 'city'];
+
+function usageCreateTables(PDO $db, string $p): void {
+    $db->exec("CREATE TABLE IF NOT EXISTS {$p}beats (
+        id      BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        day     CHAR(10) CHARACTER SET ascii NOT NULL,
+        t       INT UNSIGNED NOT NULL,
+        pv      VARCHAR(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        ip      VARCHAR(45) CHARACTER SET ascii NOT NULL,
+        tool    VARCHAR(32) CHARACTER SET ascii NOT NULL,
+        m       VARCHAR(32) CHARACTER SET ascii NOT NULL,
+        n       TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        r       TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        dev     VARCHAR(16) NOT NULL,
+        br      VARCHAR(16) NOT NULL,
+        os      VARCHAR(16) NOT NULL,
+        cc      VARCHAR(2) CHARACTER SET ascii NOT NULL,
+        country VARCHAR(100) NOT NULL,
+        region  VARCHAR(100) NOT NULL,
+        city    VARCHAR(100) NOT NULL,
+        PRIMARY KEY (id),
+        UNIQUE KEY beat (pv, t, tool),
+        KEY day_t (day, t)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $db->exec("CREATE TABLE IF NOT EXISTS {$p}days (
+        day  CHAR(10) CHARACTER SET ascii NOT NULL,
+        data MEDIUMTEXT NOT NULL,
+        PRIMARY KEY (day)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+    $db->exec("CREATE TABLE IF NOT EXISTS {$p}months (
+        month    CHAR(7) CHARACTER SET ascii NOT NULL,
+        visitors INT UNSIGNED NOT NULL,
+        PRIMARY KEY (month)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+}
+
 /**
- * Log one heartbeat from $_POST. Returns true when it started a new day file (time for housekeeping).
+ * Add heartbeats (the fields above) to the database; one already there (same pv, t, tool) is skipped, so the
+ * import can be run again. Returns how many were added.
+ */
+function usageDbInsertBeats(PDO $db, string $p, array $beats): int {
+    $q = $db->prepare("INSERT IGNORE INTO {$p}beats (day, t, pv, ip, tool, m, n, r, dev, br, os, cc, country, region, city)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+    $n = 0;
+    foreach ($beats as $b) {
+        $row = [gmdate('Y-m-d', (int)$b['t']), (int)$b['t'], (string)$b['pv'], (string)($b['ip'] ?? ''), (string)($b['tool'] ?? ''),
+                (string)($b['m'] ?? ''), empty($b['n']) ? 0 : 1, empty($b['r']) ? 0 : 1];
+        foreach (USAGE_FIELDS as $k) $row[] = (string)($b[$k] ?? '');
+        $q->execute($row);
+        $n += $q->rowCount();
+    }
+    return $n;
+}
+
+/**
+ * Log one heartbeat from $_POST. Returns true when it was the first of a new UTC day (time for housekeeping).
  * Ignores bots and malformed requests.
  */
 function usageLog(string $site): bool {
@@ -75,15 +153,28 @@ function usageLog(string $site): bool {
     if (!preg_match('/^[A-Za-z0-9]{8,24}$/', $pv) || !preg_match('/^[a-z0-9-]{0,32}$/', $tool)
         || !preg_match('/^([a-z]{1,12}:\d{1,12})?$/', $m) || $ip === '' || $ua === '' || preg_match(USAGE_BOTS, $ua)) return false;
 
+    $line = ['t' => time(), 'pv' => $pv, 'ip' => $ip, 'tool' => $tool, 'm' => $m];
+    if (!empty($_POST['n'])) $line['n'] = 1;
+    if (!empty($_POST['r'])) $line['r'] = 1;
+
+    try { $store = usageDb($site); } catch (Throwable $e) { return false; }     // database down: the beat is lost
+    if ($store) {
+        [$db, $p] = $store;
+        try {
+            $q = $db->prepare("SELECT 1 FROM {$p}beats WHERE day = ? LIMIT 1");
+            $q->execute([gmdate('Y-m-d', $line['t'])]);
+            $new = !$q->fetchColumn();
+            usageDbInsertBeats($db, $p, [$line + usageAgent($ua) + geoLocate(usageGeoFile($site), $ip)]);
+            return $new;
+        } catch (Throwable $e) { return false; }
+    }
+
     $dir = usageDir($site);
     if (!usageEnsureDir($dir)) return false;
     $file = "$dir/" . gmdate('Y-m-d') . '.jsonl';
     $new = !is_file($file);
     if (!$new && filesize($file) > USAGE_DAY_MAX) return false;
 
-    $line = ['t' => time(), 'pv' => $pv, 'ip' => $ip, 'tool' => $tool, 'm' => $m];
-    if (!empty($_POST['n'])) $line['n'] = 1;
-    if (!empty($_POST['r'])) $line['r'] = 1;
     $line += usageAgent($ua) + geoLocate(usageGeoFile($site), $ip);
     $fh = @fopen($file, 'a');
     if (!$fh) return false;
@@ -96,6 +187,18 @@ function usageLog(string $site): bool {
 
 /** The heartbeats of one UTC day (oldest first). */
 function usageReadDay(string $site, string $day): array {
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $day)) return [];
+    if ($store = usageDb($site)) {
+        [$db, $p] = $store;
+        $q = $db->prepare("SELECT t, pv, ip, tool, m, n, r, dev, br, os, cc, country, region, city FROM {$p}beats WHERE day = ? ORDER BY t, id");
+        $q->execute([$day]);
+        $out = [];
+        foreach ($q as $b) { $b['t'] = (int)$b['t']; $b['n'] = (int)$b['n']; $b['r'] = (int)$b['r']; $out[] = $b; }
+        return $out;
+    }
+    return usageFileReadDay($site, $day);
+}
+function usageFileReadDay(string $site, string $day): array {
     $file = usageDir($site) . "/$day.jsonl";
     $out = [];
     if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) || !is_file($file)) return $out;
@@ -107,6 +210,13 @@ function usageReadDay(string $site, string $day): array {
 
 /** Days that still have raw heartbeats, newest first. */
 function usageRawDays(string $site): array {
+    if ($store = usageDb($site)) {
+        [$db, $p] = $store;
+        return $db->query("SELECT DISTINCT day FROM {$p}beats ORDER BY day DESC")->fetchAll(PDO::FETCH_COLUMN);
+    }
+    return usageFileRawDays($site);
+}
+function usageFileRawDays(string $site): array {
     $days = [];
     foreach (glob(usageDir($site) . '/*.jsonl') ?: [] as $f)
         if (preg_match('/(\d{4}-\d{2}-\d{2})\.jsonl$/', $f, $m)) $days[] = $m[1];
@@ -179,15 +289,31 @@ function usageDaySummary(array $visits): array {
 }
 
 function usageReadSummary(string $site): array {
+    if ($store = usageDb($site)) {
+        [$db, $p] = $store;
+        $sum = ['days' => [], 'months' => []];
+        foreach ($db->query("SELECT day, data FROM {$p}days ORDER BY day") as $r) {
+            $d = json_decode($r['data'], true);
+            if (is_array($d)) $sum['days'][$r['day']] = $d;
+        }
+        foreach ($db->query("SELECT month, visitors FROM {$p}months ORDER BY month") as $r)
+            $sum['months'][$r['month']] = ['visitors' => (int)$r['visitors']];
+        return $sum;
+    }
+    return usageFileSummary($site);
+}
+function usageFileSummary(string $site): array {
     $j = json_decode((string)@file_get_contents(usageDir($site) . '/summary.json'), true);
     return ['days' => $j['days'] ?? [], 'months' => $j['months'] ?? []];
 }
 
 /**
- * Fold finished days into summary.json, replace finished months' visitor ids by their count, and delete raw
- * files older than USAGE_RAW_DAYS (only once their day is in the summary). Safe to run any time, by anyone.
+ * Fold finished days into the summary, replace finished months' visitor ids by their count, and delete raw
+ * heartbeats older than USAGE_RAW_DAYS (only once their day is in the summary). Safe to run any time, by anyone.
  */
 function usageHousekeep(string $site): void {
+    try { $store = usageDb($site); } catch (Throwable $e) { return; }
+    if ($store) { usageDbHousekeep($site, ...$store); return; }
     $dir = usageDir($site);
     if (!is_dir($dir)) return;
     $lock = @fopen("$dir/summary.lock", 'c');
@@ -225,4 +351,46 @@ function usageHousekeep(string $site): void {
         if ($day < $oldest && isset($sum['days'][$day])) @unlink("$dir/$day.jsonl");
     flock($lock, LOCK_UN);
     fclose($lock);
+}
+
+/** The same in the database. One run at a time (a MySQL named lock, shared with cron/usage-import.php). */
+function usageDbHousekeep(string $site, PDO $db, string $p): void {
+    $lock = "eveTools.$p.housekeep";
+    if (!(int)$db->query('SELECT GET_LOCK(' . $db->quote($lock) . ', 0)')->fetchColumn()) return;
+    try {
+        $today = gmdate('Y-m-d');
+        $have = array_flip($db->query("SELECT day FROM {$p}days")->fetchAll(PDO::FETCH_COLUMN));
+        $raw = usageRawDays($site);
+        $add = $db->prepare("INSERT IGNORE INTO {$p}days (day, data) VALUES (?, ?)");
+        foreach ($raw as $day) {
+            if ($day >= $today || isset($have[$day])) continue;
+            $add->execute([$day, json_encode(usageDaySummary(usageVisits(usageReadDay($site, $day))), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+            $have[$day] = true;
+        }
+        // finished months: once every day with raw beats is folded, the days' visitor ids become the month's count
+        $thisMonth = gmdate('Y-m');
+        $byMonth = [];
+        foreach ($db->query("SELECT day, data FROM {$p}days WHERE data LIKE '%\"ids\":%' ORDER BY day") as $r)
+            if (substr($r['day'], 0, 7) < $thisMonth) $byMonth[substr($r['day'], 0, 7)][$r['day']] = json_decode($r['data'], true);
+        $set = $db->prepare("UPDATE {$p}days SET data = ? WHERE day = ?");
+        $mon = $db->prepare("INSERT INTO {$p}months (month, visitors) VALUES (?, ?) ON DUPLICATE KEY UPDATE visitors = visitors + VALUES(visitors)");
+        foreach ($byMonth as $month => $days) {
+            foreach ($raw as $d) if (strpos($d, $month) === 0 && !isset($have[$d])) continue 2;
+            $ids = [];
+            $db->beginTransaction();
+            foreach ($days as $day => $d) {
+                if (!is_array($d)) continue;
+                foreach ($d['ids'] ?? [] as $id) $ids[$id] = true;
+                unset($d['ids']);
+                $set->execute([json_encode($d, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $day]);
+            }
+            $mon->execute([$month, count($ids)]);
+            $db->commit();
+        }
+        $q = $db->prepare("DELETE b FROM {$p}beats b JOIN {$p}days d ON d.day = b.day WHERE b.day < ?");
+        $q->execute([gmdate('Y-m-d', time() - USAGE_RAW_DAYS * 86400)]);
+    } finally {
+        if ($db->inTransaction()) $db->rollBack();
+        $db->query('SELECT RELEASE_LOCK(' . $db->quote($lock) . ')');
+    }
 }
