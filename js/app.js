@@ -22,9 +22,10 @@ const LIVE = MODULES.filter(m => !m.soon);
 
 /* ---------- settings state ---------- */
 const APP_KEY = "eveTools.app.v1";
-const APP = Object.assign({ theme: "auto", start: LIVE[0].id }, store.getJSON(APP_KEY, {}));
+// last: the tool on screen when the page was last used (saved on every tab change); it opens when the URL names no tool.
+const APP = Object.assign({ theme: "auto" }, store.getJSON(APP_KEY, {}));
 const saveApp = () => store.setJSON(APP_KEY, APP);
-if (!LIVE.some(m => m.id === APP.start)) APP.start = LIVE[0].id;   // a saved start tab that no longer exists (e.g. the old "ore-prices")
+if ("start" in APP) { if (!APP.last) APP.last = APP.start; delete APP.start; saveApp(); }   // the old "Start page" setting (removed) seeds the first "last"
 
 function applyTheme() {
   if (APP.theme === "auto") delete document.documentElement.dataset.theme;
@@ -68,7 +69,8 @@ function load(m) {
 // #<tool> opens a tool; #<tool>/<id> also opens a shared link (js/links.js) in it.
 function route() {
   const [h, linkId] = location.hash.slice(1).split("/");
-  const m = LIVE.find(x => x.id === h) || LIVE.find(x => x.id === APP.start) || LIVE[0];
+  const m = LIVE.find(x => x.id === h) || LIVE.find(x => x.id === APP.last) || LIVE[0];   // a saved tool that no longer exists (e.g. the old "ore-prices"): the first tool
+  if (APP.last !== m.id) { APP.last = m.id; saveApp(); }
   load(m).then(mod => {
     if (!linkId || m.id !== h) return;
     if (mod.openLink) mod.openLink(linkId); else history.replaceState(null, "", `#${m.id}`);
@@ -111,11 +113,6 @@ scrim.addEventListener("click", closeSettings);
 addEventListener("keydown", e => { if (e.key === "Escape" && !drawer.hidden) closeSettings(); });
 
 document.querySelectorAll("#setTheme button").forEach(b => b.addEventListener("click", () => { APP.theme = b.dataset.theme; saveApp(); applyTheme(); }));
-
-const startEl = document.getElementById("setStart");
-startEl.innerHTML = LIVE.map(m => `<option value="${m.id}">${m.label}</option>`).join("");
-startEl.value = APP.start;
-startEl.addEventListener("change", () => { APP.start = startEl.value; saveApp(); });
 
 const resets = document.getElementById("resetButtons");
 resets.innerHTML = LIVE.filter(m => m.resetLabel).map(m => `<button class="btn danger" type="button" data-reset="${m.id}">${m.resetLabel}</button>`).join("");
