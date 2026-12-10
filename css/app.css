@@ -391,12 +391,15 @@ dl.kv dd.cl-wrap{overflow-wrap:anywhere}
 dl.kv dd.cl-samples{font-family:var(--f-body);font-size:12px;color:var(--muted)}
 .cl-sumhead{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .cl-sumhead .cl-sys{width:min(100%,320px)}
+.cl-range{display:flex;align-items:flex-end;gap:8px 10px;flex-wrap:wrap}
+.cl-range .fld{width:128px}
+.cl-range .btn-link{margin-bottom:8px}
 table.data.cl-dmg{min-width:640px}
 /* damage over time: series colours checked with the dataviz palette validator (light and dark) */
 [data-view-panel="combat-log"]{--cl-dealt:var(--accent);--cl-taken:#d2581a}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) [data-view-panel="combat-log"]{--cl-taken:#e76624}}
 :root[data-theme="dark"] [data-view-panel="combat-log"]{--cl-taken:#e76624}
-.cl-chart{display:block;width:100%;height:auto;overflow:visible;touch-action:pan-y}
+.cl-chart{display:block;width:100%;height:auto;overflow:visible;touch-action:pan-y;user-select:none;-webkit-user-select:none}
 .cl-chart .ax text{font-family:var(--f-mono);font-size:11px;fill:var(--muted);font-variant-numeric:tabular-nums}
 .cl-chart .g{stroke:var(--line);stroke-width:1}
 .cl-chart .g.base{stroke:var(--muted);stroke-opacity:.5}
@@ -405,11 +408,13 @@ table.data.cl-dmg{min-width:640px}
 .cl-chart circle{stroke:var(--surface);stroke-width:2} .cl-chart circle.cl-dealt{fill:var(--cl-dealt)} .cl-chart circle.cl-taken{fill:var(--cl-taken)}
 .cl-chart .cross{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 3}
 .cl-chart .hit{fill:transparent;cursor:crosshair}
+.cl-chart .sel{fill:var(--accent);fill-opacity:.15;stroke:var(--accent);stroke-opacity:.6;pointer-events:none}
 .cl-chart .dots{fill:none;stroke-width:5;stroke-linecap:round;stroke-opacity:.7}
 .cl-chart .dots.cl-dealt{stroke:var(--cl-dealt)} .cl-chart .dots.cl-taken{stroke:var(--cl-taken)}
 .cl-chart .hov circle:not([class]){fill:none}
 .cl-charthead{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:8px}
 .cl-charthead .legend{margin:0}
+.cl-rangenote{font-size:12px;font-family:var(--f-mono);font-variant-numeric:tabular-nums}
 .cl-key.dot{width:8px;height:8px;border-radius:50%;vertical-align:0}
 .cl-key{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:3px;margin-right:6px}
 .cl-key.cl-dealt{background:var(--cl-dealt)} .cl-key.cl-taken{background:var(--cl-taken)}

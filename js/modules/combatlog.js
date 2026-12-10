@@ -93,15 +93,19 @@ export function parseLog(text) {
   return r;
 }
 
-// Totals for the whole log (sys null) or for the time spent in one system (an event at the second of a jump
+// Totals for the whole log (sys null) or for the time spent in one system, optionally only within range {from, to}
+// (unix seconds, both included) (an event at the second of a jump
 // belongs to the system arrived in).
-export function summarize(L, sys) {
+export function summarize(L, sys, range) {
   const visits = sys ? L.visits.filter(v => v.name === sys) : null;
-  const inSys = t => !visits || visits.some(v => t >= v.from && (t < v.to || (t === v.to && v.to === L.end)));
+  const inSys = t => (!range || (t >= range.from && t <= range.to)) &&
+    (!visits || visits.some(v => t >= v.from && (t < v.to || (t === v.to && v.to === L.end))));
+  // time covered: the system's visits (or the whole log), cut to the range
+  const spans = visits || [{ from: L.start, to: L.end }];
   const side = () => ({ total: 0, hits: 0, misses: 0, max: 0 });
   const s = { dealt: side(), taken: side(), repIn: {}, repOut: {}, neutIn: { total: 0, n: 0 },
               ewarIn: { scram: 0, disrupt: 0, jam: 0 }, bounty: { total: 0, n: 0 }, fights: 0, combatSec: 0,
-              timeSec: visits ? visits.reduce((a, v) => a + v.to - v.from, 0) : L.end - L.start };
+              timeSec: spans.reduce((a, v) => a + Math.max(0, Math.min(v.to, range ? range.to : v.to) - Math.max(v.from, range ? range.from : v.from)), 0) };
   const hit = (o, n) => { o.total += n; o.hits++; if (n > o.max) o.max = n; };
   // Damage tables: your weapons and what you shot (dealt, with the weapons you used on each), and who shot you (taken,
   // with the weapons they used when the log names them).
@@ -236,6 +240,8 @@ function tile(label, value, small, lead) {
 }
 
 let sysSel = "";   // the system picked in the dropdown ("" = all)
+let range = null;  // the time range picked on the chart or in From/To ({from, to}, unix seconds, both included; null = all)
+const scope = () => range ? " in this time range" : sysSel ? " in this system" : " in this log";
 const sorts = { weapon: ["total", true], target: ["total", true], attacker: ["total", true], source: ["hp", true], recipient: ["hp", true] };   // per table: [column, descending]
 
 // "Name[TICKER][ALLIANCE](Ship)" (players) -> name with the ticker and ship in small text; NPC names as they are.
@@ -259,7 +265,7 @@ function dmgTable(id, title, label, map, total, extraOf) {
   const body = rows.length ? rows.map(x => `<tr><td class="cl-who">${whoCell(x.name, extraOf?.(x))}</td><td>${nf0.format(x.hits)}</td><td>${nf0.format(x.misses)}</td>
       <td>${nf0.format(x.total)}</td><td>${nf0.format(x.avg)}</td><td>${nf0.format(x.max)}</td>
       ${shareCell(x.share)}</tr>`).join("")
-    : `<tr><td colspan="7">None in this log${sysSel ? " in this system" : ""}.</td></tr>`;
+    : `<tr><td colspan="7">None${scope()}.</td></tr>`;
   return `<h3 class="tbl-title">${title}</h3>
     <div class="tablewrap"><table class="data sortable cl-dmg" data-table="${id}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
@@ -280,7 +286,7 @@ function repTable(id, map) {
   const head = sortRows(id, rows, cols);
   const cell = (x, c) => c === "name" ? `<td class="cl-who">${whoCell(x.name, [...x.modules].filter(m => m !== x.name).join(", "))}</td>` : c === "share" ? shareCell(x.share) : `<td>${nf0.format(x[c])}</td>`;
   const body = rows.length ? rows.map(x => `<tr>${cols.map(([c]) => cell(x, c)).join("")}</tr>`).join("")
-    : `<tr><td colspan="${cols.length}">No remote repairs ${given ? "given" : "received"}${sysSel ? " in this system" : " in this log"}.</td></tr>`;
+    : `<tr><td colspan="${cols.length}">No remote repairs ${given ? "given" : "received"}${scope()}.</td></tr>`;
   return `<h3 class="tbl-title">${given ? "By recipient (repairs given)" : "By source (repairs received)"}</h3>
     <div class="tablewrap"><table class="data sortable cl-dmg" data-table="${id}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
@@ -312,14 +318,15 @@ function renderChart() {
   const tl = S.timeline;
   if (!tl.length) {
     $("clChartSum").textContent = "";
-    box.innerHTML = `<p class="sub" style="margin:0">No damage dealt or taken${sysSel ? " in this system" : " in this log"}.</p>`;
+    box.innerHTML = `<p class="sub" style="margin:0">No damage dealt or taken${scope()}.${range ? ` <button type="button" class="btn-link" data-all>Show all</button>` : ""}</p>`;
     return;
   }
   const hits = chartMode === "hits";
-  const t0 = tl[0].t, t1 = tl.at(-1).t;
+  // x axis: the picked range, or the first to the last hit
+  const t0 = range ? range.from : tl[0].t, t1 = range ? range.to : tl.at(-1).t;
   // "rate": bins of `bin` seconds; "hits": 1-second slots, one dot per hit
   const bin = hits ? 1 : BIN_SIZES.find(b => (t1 - t0 + 1) / b <= MAX_BINS) || 3600;
-  const start = Math.floor(t0 / bin) * bin, n = Math.floor(t1 / bin) - start / bin + 1;
+  const start = range ? t0 : Math.floor(t0 / bin) * bin, n = Math.floor((t1 - start) / bin) + 1;
   const val = { dealt: new Float64Array(hits ? 0 : n), taken: new Float64Array(hits ? 0 : n) };
   let peak, maxHit = { dealt: 0, taken: 0 };
   if (hits) { for (const e of tl) if (e.n > maxHit[e.k]) maxHit[e.k] = e.n; peak = Math.max(maxHit.dealt, maxHit.taken); }
@@ -351,7 +358,7 @@ function renderChart() {
     marks = ["taken", "dealt"].map(k => `<path class="dots cl-${k}" d="${pts.filter(p => p.e.k === k).map(p => `M${p.px.toFixed(1)},${p.py.toFixed(1)}h0`).join("")}"/>`).join("");
     hov = `<g class="hov" hidden><circle r="5"/></g>`;
     label = `Every hit over time: biggest hit dealt ${nf0.format(maxHit.dealt)}, taken ${nf0.format(maxHit.taken)}`;
-    note = "Damage of each hit; EVE time";
+    note = "Damage of each hit; EVE time; drag across the chart to pick a time range";
     $("clChartSum").innerHTML = `biggest hit <b>${nf0.format(peak)}</b> · ${plural(tl.length, "hit")}`;
     chartHover = (px, py) => {
       let best = null, bd = 14 * 14;   // nearest dot within 14 px
@@ -364,17 +371,19 @@ function renderChart() {
     marks = SERIES.map(([k]) => `<path d="${line(k)}" class="ln cl-${k}"/>`).join("");
     hov = `<g class="hov" hidden><line class="cross" y1="${mt}" y2="${mt + ph}"/>${SERIES.map(([k]) => `<circle r="4" class="cl-${k}"/>`).join("")}</g>`;
     label = `Damage per second over time: dealt peaks at ${nf0.format(Math.max(...val.dealt))}, taken at ${nf0.format(Math.max(...val.taken))}`;
-    note = `Damage per second, averaged over ${fmtBin(bin)}; EVE time`;
+    note = `Damage per second, averaged over ${fmtBin(bin)}; EVE time; drag across the chart to pick a time range`;
     $("clChartSum").innerHTML = `peak <b>${nf0.format(peak)}</b>/s · ${fmtBin(bin)} steps`;
   }
 
   box.innerHTML = `
-    <div class="cl-charthead">${seg}
+    <div class="cl-charthead">${seg}${range ? `
+      <span class="cl-rangenote">Range ${hms(range.from)} – ${hms(range.to)} ET <button type="button" class="btn-link" data-all>Show all</button></span>` : ""}
       <div class="legend cl-legend">${SERIES.map(([k, l]) => `<span><i class="cl-key cl-${k}${hits ? " dot" : ""}"></i>${l}</span>`).join("")}<span>${note}</span></div></div>
     <svg class="cl-chart" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">
       <g class="ax">${grid}${ticks}</g>
       ${marks}
       ${hov}
+      <rect class="sel" y="${mt}" height="${ph}" width="0" hidden/>
       <rect class="hit" x="${ml}" y="${mt}" width="${pw}" height="${ph}"/>
     </svg>`;
 
@@ -412,11 +421,60 @@ function renderChart() {
         <span>Total in this step</span><span class="v">${SERIES.map(([k]) => nf0.format(val[k][i] * bin)).join(" / ")}</span></div>`);
     };
   }
-  hit.addEventListener("pointermove", show);
-  hit.addEventListener("pointerdown", show);
-  hit.addEventListener("pointerleave", off);
+  // Drag across the chart to pick a time range (a tap or a move under 5 px only shows the tooltip).
+  const sel = svg.querySelector(".sel"), clampX = px => Math.max(ml, Math.min(ml + pw, px));
+  const tAt = px => start + (n === 1 ? 0 : (clampX(px) - ml) / pw * (n - 1) * bin);
+  let drag = null;   // {x0, moved}
+  hit.addEventListener("pointerdown", e => {
+    if (e.button) return;
+    e.preventDefault();   // no text selection while dragging
+    drag = { x0: e.clientX - svg.getBoundingClientRect().left, moved: false };
+    hit.setPointerCapture(e.pointerId);
+    show(e);
+  });
+  hit.addEventListener("pointermove", e => {
+    if (!drag) return show(e);
+    const px = e.clientX - svg.getBoundingClientRect().left;
+    if (!drag.moved && Math.abs(px - drag.x0) < 5) return show(e);
+    drag.moved = true; off();
+    const a = clampX(Math.min(px, drag.x0)), b = clampX(Math.max(px, drag.x0));
+    sel.removeAttribute("hidden"); sel.setAttribute("x", a); sel.setAttribute("width", b - a);
+  });
+  const end = e => {
+    if (!drag) return;
+    const d = drag; drag = null;
+    if (!d.moved || e.type === "pointercancel") { sel.setAttribute("hidden", ""); return; }
+    const px = e.clientX - svg.getBoundingClientRect().left;
+    let from = Math.floor(tAt(Math.min(px, d.x0))), to = Math.ceil(tAt(Math.max(px, d.x0)));
+    if (!hits && clampX(Math.max(px, d.x0)) >= ml + pw) to = start + n * bin - 1;   // up to the end of the last step
+    setRange(from, Math.max(from + 1, to));
+  };
+  hit.addEventListener("pointerup", end);
+  hit.addEventListener("pointercancel", end);
+  hit.addEventListener("pointerleave", () => { if (!drag) off(); });
 }
 let chartHover = null, chartPts = [];
+
+// A time of day typed in From/To ("hh:mm" or "hh:mm:ss", EVE time) as unix seconds: on the first day at or after
+// `after` where it falls inside the log, else the nearest; null when empty.
+function todAt(v, after) {
+  const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(v || "");
+  if (!m || !cur) return null;
+  const L = cur.log, sod = +m[1] * 3600 + +m[2] * 60 + +(m[3] || 0), day0 = Math.floor(L.start / 86400) * 86400;
+  let best = null;
+  for (let t = day0 + sod; t <= L.end + 86400; t += 86400) {
+    if (t >= after && t <= L.end) return t;
+    if (best == null || Math.abs(t - after) < Math.abs(best - after)) best = t;
+  }
+  return Math.max(L.start, Math.min(L.end, best));
+}
+function setRange(from, to) {
+  const L = cur.log;
+  if (from > to) [from, to] = [to, from];
+  from = Math.max(L.start, from); to = Math.min(L.end, to);
+  range = from === L.start && to === L.end ? null : { from, to };
+  renderMain();
+}
 
 function renderMain() {
   const f = cur;
@@ -425,7 +483,7 @@ function renderMain() {
   if (!f) { $("clHead").innerHTML = `<h2>Combat log</h2><p class="sub" style="margin:0">Choose a game log to see what's in it.</p>`; return; }
   const L = f.log;
   if (sysSel && !L.systems.some(x => x.name === sysSel)) sysSel = "";
-  const S = summarize(L, sysSel || null), cs = S.combatSec;
+  const S = summarize(L, sysSel || null, range), cs = S.combatSec;
   const opts = L.systems.map(x => `<option value="${esc(x.name)}"${x.name === sysSel ? " selected" : ""}>${esc(x.name)} (${fmtDur(x.sec)}${x.visits > 1 ? `, ${x.visits} visits` : ""})</option>`).join("");
   $("clHead").innerHTML = `
     <div class="cl-sumhead">
@@ -434,8 +492,24 @@ function renderMain() {
         <select id="clSys"${L.systems.length ? "" : " disabled"}>
           <option value="">${L.systems.length ? `All systems (${L.systems.length})` : "Not known (no jumps or undocks in this log)"}</option>${opts}
         </select></label>
+      <div class="cl-range">
+        <label class="fld">From (ET)<input type="time" step="1" id="clFrom" value="${range ? hms(range.from) : ""}"></label>
+        <label class="fld">To (ET)<input type="time" step="1" id="clTo" value="${range ? hms(range.to) : ""}"></label>
+        <button type="button" class="btn-link" id="clRangeAll"${range ? "" : " hidden"}>Whole ${sysSel ? "system" : "log"}</button>
+      </div>
     </div>`;
-  $("clSys").addEventListener("change", e => { sysSel = e.target.value; renderMain(); });
+  $("clSys").addEventListener("change", e => { sysSel = e.target.value; range = null; renderMain(); });
+  const typed = () => {
+    // a field left as shown keeps its exact time (the range may be on a later day of a long log)
+    const keep = (v, t) => range && v === hms(t) ? t : null;
+    const a = keep($("clFrom").value, range?.from) ?? todAt($("clFrom").value, L.start);
+    const b = keep($("clTo").value, range?.to) ?? todAt($("clTo").value, a ?? L.start);
+    if (a == null && b == null) { if (range) { range = null; renderMain(); } return; }
+    setRange(a ?? L.start, b ?? L.end);
+  };
+  $("clFrom").addEventListener("change", typed);
+  $("clTo").addEventListener("change", typed);
+  $("clRangeAll").addEventListener("click", () => { range = null; renderMain(); });
 
   // Summary
   const perSec = v => cs ? `${nf0.format(v / cs)}/s in combat` : "";
@@ -445,7 +519,7 @@ function renderMain() {
   $("clSumSum").innerHTML = `dealt <b>${nf0.format(S.dealt.total)}</b> · taken <b>${nf0.format(S.taken.total)}</b>`;
   $("clSummary").innerHTML = `
     <dl class="kv">
-      <div><dt>${sysSel ? "Time in system" : "Duration"}</dt><dd>${fmtDur(S.timeSec)}</dd></div>
+      <div><dt>${range ? "Time in range" : sysSel ? "Time in system" : "Duration"}</dt><dd>${fmtDur(S.timeSec)}</dd></div>
       <div><dt>Combat time</dt><dd>${fmtDur(cs)}</dd></div>
       <div><dt>Fights</dt><dd>${nf0.format(S.fights)}</dd></div>
     </dl>
@@ -484,7 +558,7 @@ async function openFile(list) {
   let log = null;
   try { log = parseLog(await file.text()); } catch (e) { console.error(e); }
   if (!log) { st.className = "msg err"; st.textContent = `Not a game log: ${file.name}`; return; }
-  cur = { name: file.name, size: file.size, log }; sysSel = "";
+  cur = { name: file.name, size: file.size, log }; sysSel = ""; range = null;
   st.textContent = list.length > 1 ? `One file at a time: opened ${file.name}` : "";
   render();
 }
@@ -508,6 +582,7 @@ export function mount(el) {
   $("clDamage").addEventListener("click", onSort);
   $("clRepairs").addEventListener("click", onSort);
   $("clChart").addEventListener("click", e => {
+    if (e.target.closest("[data-all]")) { range = null; renderMain(); return; }
     const b = e.target.closest(".cl-mode button");
     if (!b || b.dataset.mode === chartMode) return;
     chartMode = b.dataset.mode; hideTip(); renderChart();
