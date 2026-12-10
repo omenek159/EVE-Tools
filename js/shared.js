@@ -58,6 +58,22 @@ export const store = {
   remove(key) { try { localStorage.removeItem(key); } catch (e) {} },
 };
 
+/* ---------- Combat log: fight gap (Settings) ----------
+   Seconds without a combat line that end a fight. Set in Settings (app.js), read by Combat log; saved only when it
+   isn't the default. A change fires "eve:fightgap". */
+export const FIGHT_GAP = { KEY: "eveTools.combatlog.v1", DEF: 60, MIN: 5, MAX: 3600 };
+export function fightGap() {
+  const v = store.getJSON(FIGHT_GAP.KEY, {})?.fightGap;
+  return Number.isInteger(v) && v >= FIGHT_GAP.MIN && v <= FIGHT_GAP.MAX ? v : FIGHT_GAP.DEF;
+}
+export function setFightGap(v) {
+  v = Math.round(+v);
+  v = Number.isFinite(v) ? Math.min(FIGHT_GAP.MAX, Math.max(FIGHT_GAP.MIN, v)) : FIGHT_GAP.DEF;
+  if (v === FIGHT_GAP.DEF) store.remove(FIGHT_GAP.KEY); else store.setJSON(FIGHT_GAP.KEY, { fightGap: v });
+  dispatchEvent(new CustomEvent("eve:fightgap"));
+  return v;
+}
+
 /* ---------- hand-off between tools ----------
    sendTo("reprocessing", data) leaves data for that tool and opens its tab; the tool picks it up with
    takeFor("reprocessing") when it mounts, and on the "eve:handoff" event if it's already loaded. */

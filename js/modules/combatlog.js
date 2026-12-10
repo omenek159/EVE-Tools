@@ -1,6 +1,6 @@
 // Combat log module: reads one EVE game log (Documents\EVE\logs\Gamelogs\*.txt) at a time in the browser and summarises it.
 // The file is read with the File API only: nothing is uploaded and nothing is saved.
-import { nf0, iskTip, esc, showTip, hideTip } from "../shared.js";
+import { nf0, iskTip, esc, showTip, hideTip, fightGap } from "../shared.js";
 
 /* ---------- parsing ----------
    A game log starts with a header ("Gamelog", "Listener: <character>", "Session Started: yyyy.mm.dd hh:mm:ss"),
@@ -10,7 +10,6 @@ import { nf0, iskTip, esc, showTip, hideTip } from "../shared.js";
    Formats below were checked against English-client logs (2026-12); lines not recognised are counted, not guessed. */
 const ENTRY = /^\[ (\d{4})\.(\d\d)\.(\d\d) (\d\d):(\d\d):(\d\d) \] \((\w+)\) ?(.*)$/;
 const TAG = /<[^>]*>/g;
-const FIGHT_GAP = 60;   // seconds without a combat line that end a fight (combat time = the fights' length)
 
 const clean = s => s.replace(TAG, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const tsOf = m => Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) / 1000;
@@ -139,11 +138,12 @@ export function summarize(L, sys, range) {
       case "bounty": s.bounty.total += e.n; s.bounty.n++; break;
     }
   }
-  // Fights: combat lines closer than FIGHT_GAP apart; combat time = their summed length (at least 1 s each).
+  // Fights: combat lines closer than the fight gap apart (Settings, default 60 s); combat time = their summed length (at least 1 s each).
   s.fightList = [];   // [{from, to}]: first and last combat line of each fight
+  const gap = fightGap();
   for (let i = 0, a = null, prev = null; i <= combat.length; i++) {
     const t = combat[i];
-    if (t == null || (prev != null && t - prev > FIGHT_GAP)) { if (a != null) { s.fights++; s.combatSec += Math.max(1, prev - a); s.fightList.push({ from: a, to: prev }); } a = t; }
+    if (t == null || (prev != null && t - prev > gap)) { if (a != null) { s.fights++; s.combatSec += Math.max(1, prev - a); s.fightList.push({ from: a, to: prev }); } a = t; }
     else if (a == null) a = t;
     prev = t;
   }
@@ -637,6 +637,7 @@ export function mount(el) {
   drop.addEventListener("dragleave", () => drop.classList.remove("over"));
   drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); openFile([...e.dataTransfer.files]); });
   let lastW = 0;
+  addEventListener("eve:fightgap", () => { if (cur) renderMain(); });   // the fight gap changed in Settings
   new ResizeObserver(() => { const w = $("clChart").clientWidth; if (w && w !== lastW) { lastW = w; renderChart(); } }).observe($("clChart"));
   const onSort = e => {
     const th = e.target.closest("th[data-sort]"); if (!th) return;
@@ -670,6 +671,8 @@ export function mount(el) {
 }
 
 /** For the update bar: what would be lost by reloading the page now. */
+export function reset() { if (cur) renderMain(); }   // Settings cleared the fight gap
+
 export function unsavedNote() {
   return cur ? "opened log file" : null;
 }
