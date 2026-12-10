@@ -12,6 +12,8 @@ const MODULES = [
     resetLabel: "Reset mining calculator", keys: ["oreProfitCalc.v1"] },
   { id: "reprocessing", label: "Reprocessing", file: "./modules/reprocessing.js",
     resetLabel: "Reset reprocessing settings", keys: ["eveTools.reprocessing.v1"] },
+  { id: "appraisal", label: "Appraisal", file: "./modules/appraisal.js",
+    resetLabel: "Reset appraisal market", keys: ["eveTools.appraisal.v1"] },
   { id: "incursions", label: "Incursions", file: "./modules/incursions.js", keys: [] },   // saves nothing
   { id: "rdf", label: "RDF", tag: "WIP", file: "./modules/rdf.js",
     resetLabel: "Reset RDF Nanoswarm order", keys: ["eveTools.rdf.v2"] },

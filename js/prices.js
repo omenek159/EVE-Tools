@@ -3,6 +3,8 @@
 // Prices come only from prices.php on the same server, which serves what the server's price job saved
 // (cron/prices.php: Fuzzwork data, fetched when Fuzzwork publishes, about every 30 minutes).
 // Modules call want(ids) with the items they need, read price(id), and listen with on(fn).
+// Appraisal also asks for live prices with live(ids): ESI order books read by the server (lib/esi.php), at most
+// 5 minutes old, kept in memory only.
 import { store } from "./shared.js";
 
 const KEY = "eveTools.prices.v1";
@@ -12,6 +14,7 @@ const MARKETS_URL = new URL("../data/markets.json", import.meta.url);
 const SYNC_EVERY = 2 * 60 * 1000;                   // ask for anything newer this often (the price job runs this often too)
 const JOB_LATE = 15 * 60 * 1000;                    // the price job hasn't run for this long: prices may be out of date
 const RETRY_MIN = [1, 2, 5];                        // minutes to wait after the 1st, 2nd, 3rd+ failure in a row
+const LIVE_PART = 300;                              // items per live-price request (the server fetches at most this many from ESI)
 export const BASES = {
   sellPct: "Sell, 5th percentile", sellMin: "Sell, lowest", buyMax: "Buy, highest",
   buyPct: "Buy, 5th percentile", split: "Split (buy/sell mid)",
@@ -71,6 +74,14 @@ export function price(id) {
   return (v == null || isNaN(v) || v <= 0) ? null : v;
 }
 
+/** Lowest sell and highest buy of an item on the current market, whatever the basis: {sell, buy}, each a
+ *  number or null (no orders / not loaded). For tools that show both sides (Appraisal). */
+export function quote(id) {
+  const c = current(), d = c && c.data[id];
+  const n = v => { const x = v == null || v === "" ? NaN : parseFloat(v); return x > 0 ? x : null; };
+  return { sell: n(d?.sell?.min), buy: n(d?.buy?.max) };
+}
+
 /**
  * Where prices stand, for status lines:
  * state "ok" | "old" (job late or prices > 6 h old) | "loading" | "err" | "none" (no prices and not loading)
@@ -90,10 +101,15 @@ export function want(ids) {
 }
 
 async function request(since) {
-  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 20000);
-  const url = `${PRICES_URL}?market=${encodeURIComponent(S.hub)}&types=${[...wanted].join(",")}${since ? `&since=${since}` : ""}`;
+  // POST: the item list (over a thousand items once Reprocessing or Appraisal is open) is too long for a URL.
+  const body = new URLSearchParams({ market: S.hub, types: [...wanted].join(",") });
+  if (since) body.set("since", since);
+  return post(body, 20);
+}
+async function post(body, seconds) {
+  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), seconds * 1000);
   let r;
-  try { r = await fetch(url, { signal: ctl.signal, headers: { Accept: "application/json" }, cache: "no-store" }); }
+  try { r = await fetch(PRICES_URL, { method: "POST", body, signal: ctl.signal, headers: { Accept: "application/json" }, cache: "no-store" }); }
   finally { clearTimeout(to); }
   let json;
   try { json = await r.json(); }
@@ -104,7 +120,7 @@ async function request(since) {
   if (!r.ok || json.error) throw new Error(json.error || `The server answered with HTTP ${r.status}.`);
   return json;
 }
-const errText = e => e.name === "AbortError" ? "The server didn't answer within 20 seconds."
+const errText = e => e.name === "AbortError" ? "The server didn't answer in time."
   : e instanceof TypeError ? "Couldn't reach your server. Check your connection." : e.message;
 
 /** Ask prices.php for anything newer (all of it when the market changed or new items are wanted). */
@@ -134,6 +150,27 @@ export async function sync() {
     if (pending) sync();
   }
 }
+/* ---------- live prices (ESI, through prices.php?live=1) ---------- */
+const liveCache = {};                               // {market: {typeID: {sell, buy, at, exp, src, why?}}}
+
+/**
+ * Live lowest sell and highest buy of `ids` on `market` (default: the app's market; Appraisal passes its own): {typeID: {sell, buy, at (unix s: when ESI
+ * produced them), exp (unix s: when ESI has newer ones), src: "esi" | "fw", why?}}. src "fw": the server
+ * couldn't get it from ESI (why says why) and sent the price job's Fuzzwork price. Asks the server only for items
+ * past their `exp`. Throws an Error with a message for the page when the server can't be reached.
+ */
+export async function live(ids, market = S.hub) {
+  const c = liveCache[market] || (liveCache[market] = {}), now = Date.now() / 1000;
+  const due = [...new Set(ids.map(String))].filter(id => !(c[id]?.exp > now));
+  for (let i = 0; i < due.length; i += LIVE_PART) {
+    let json;
+    try { json = await post(new URLSearchParams({ live: 1, market, types: due.slice(i, i + LIVE_PART).join(",") }), 90); }
+    catch (e) { throw new Error(errText(e)); }
+    for (const [id, q] of Object.entries(json.data || {})) c[id] = q.src === "fw" && json.why ? { ...q, why: json.why } : q;
+  }
+  return Object.fromEntries(ids.map(id => [id, c[id]]).filter(([, q]) => q));
+}
+
 /** "Try again" after an error. */
 export function retry() { noServer = false; retryStep = 0; error = ""; emit(); sync(); }
 

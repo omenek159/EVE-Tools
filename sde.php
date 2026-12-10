@@ -3,13 +3,14 @@
  * EVE Tools: serves game data extracted from CCP's SDE by cron/sde.php (cache/ isn't reachable from the web).
  *
  * GET sde.php?set=reprocessing     -> cache/sde/reprocessing.json (format described in cron/sde.php)
+ * GET sde.php?set=market           -> cache/sde/market.json (every market item: name, packaged volume)
  *
  * The data changes only when CCP publishes a new SDE build, so replies carry an ETag (the build number and
  * extraction time) and the browser revalidates with a cheap 304.
  * Errors: {"error":"message"} with 404 (unknown set) or 503 (not extracted yet: the cron job hasn't run).
  */
 
-const SETS = ['reprocessing'];
+const SETS = ['reprocessing', 'market'];
 const SDE_DIR = __DIR__ . '/cache/sde';
 
 header('Content-Type: application/json; charset=utf-8');
@@ -32,5 +33,5 @@ $etag = '"' . $set . '-' . filemtime($file) . '-' . filesize($file) . '"';
 header('Cache-Control: no-cache');
 header('ETag: ' . $etag);
 if (trim($_SERVER['HTTP_IF_NONE_MATCH'] ?? '') === $etag) { http_response_code(304); exit; }
-if (!ini_get('zlib.output_compression') && function_exists('ob_gzhandler')) ob_start('ob_gzhandler');   // ~1.6 MB -> ~0.3 MB
+if (!ini_get('zlib.output_compression') && function_exists('ob_gzhandler')) ob_start('ob_gzhandler');   // reprocessing ~1.6 MB -> ~0.3 MB, market ~0.9 MB -> ~0.3 MB
 readfile($file);

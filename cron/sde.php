@@ -13,9 +13,10 @@
  * it downloads the JSONL zip (~100 MB), reads only the files it needs line by line, and writes:
  *
  *   <site>/cache/sde/reprocessing.json   what the Reprocessing module needs (see extractReprocessing below)
+ *   <site>/cache/sde/market.json         every item sold on the market, for Appraisal (see extractMarket below)
  *   <site>/cache/sde/state.json          {"build","released","checkedAt","extractedAt","error"}
  *
- * A new file replaces the old one only after it passes checks (validateReprocessing); the previous copy
+ * A new file replaces the old one only after it passes checks (validateReprocessing, validateMarket); the previous copy
  * is kept as *.prev.json. The download and unpacked files are deleted afterwards.
  * Pages read the result through sde.php (cache/ itself isn't reachable from the web).
  *
@@ -158,6 +159,28 @@ function validateReprocessing(array $r): void {
     $check($rig && $rig['class'] === 'ore' && $rig['yield'] == 53 && $rig['security']['high'] == 1, 'M-Set Asteroid Ore Grading Processor II');
 }
 
+/*
+ * cache/sde/market.json:
+ *   types  {typeID: [name, packaged volume m³]}   every published type with a market group (what can be sold on
+ *          the market: ~20,000). Packaged volume (ships, containers) where the SDE has one, else volume.
+ * Used by Appraisal (names in a paste -> type IDs) and by prices.php (which items it may fetch on demand).
+ */
+function extractMarket(string $dir, array $sde): array {
+    $out = ['sde' => $sde, 'generatedAt' => time(), 'types' => []];
+    eachRow("$dir/types.jsonl", function ($r) use (&$out) {
+        if (empty($r['published']) || !isset($r['marketGroupID'])) return;
+        $out['types'][$r['_key']] = [en($r['name'] ?? ''), (float)($r['packagedVolume'] ?? $r['volume'] ?? 0)];
+    });
+    ksort($out['types']);
+    return $out;
+}
+function validateMarket(array $m): void {
+    $check = function (bool $ok, string $what) { if (!$ok) throw new RuntimeException("check failed: $what"); };
+    $check(count($m['types']) > 15000, 'fewer than 15000 market items');
+    $check(($m['types'][34][0] ?? '') === 'Tritanium' && ($m['types'][34][1] ?? 0) == 0.01, 'Tritanium');
+    $check(($m['types'][587][0] ?? '') === 'Rifter' && ($m['types'][587][1] ?? 0) == 2500, 'Rifter, packaged 2,500 m³');
+}
+
 // ---------------------------------------------------------------------------------------------------------
 
 $lock = lockOrExit(SDE_DIR, 'run');
@@ -172,7 +195,7 @@ try {
     if (!$build) throw new RuntimeException('no build number in ' . LATEST_URL);
     $state['checkedAt'] = time();
 
-    if (!$force && $build === (int)$state['build'] && is_file(SDE_DIR . '/reprocessing.json')) {
+    if (!$force && $build === (int)$state['build'] && is_file(SDE_DIR . '/reprocessing.json') && is_file(SDE_DIR . '/market.json')) {
         sayV("SDE build $build: up to date");
         unset($state['error']);
     } else {
@@ -194,10 +217,16 @@ try {
         say('extracting reprocessing data');
         $repro = extractReprocessing($tmp, $sde);
         validateReprocessing($repro);
-        $file = SDE_DIR . '/reprocessing.json';
-        if (is_file($file)) copy($file, SDE_DIR . '/reprocessing.prev.json');
-        writeJsonAtomic($file, $repro);
+        say('extracting market items');
+        $market = extractMarket($tmp, $sde);
+        validateMarket($market);
+        foreach (['reprocessing' => $repro, 'market' => $market] as $set => $data) {   // both checked: publish both
+            $file = SDE_DIR . "/$set.json";
+            if (is_file($file)) copy($file, SDE_DIR . "/$set.prev.json");
+            writeJsonAtomic($file, $data);
+        }
         say(sprintf('reprocessing.json: %d items, %d materials, %d rigs', count($repro['items']), count($repro['materials']), count($repro['rigs'])));
+        say(sprintf('market.json: %d items', count($market['types'])));
 
         $state = ['build' => $sde['build'], 'released' => $sde['released'], 'checkedAt' => time(), 'extractedAt' => time()];
     }
