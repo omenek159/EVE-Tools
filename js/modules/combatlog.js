@@ -205,13 +205,13 @@ const TEMPLATE = `
         </details>
       </section>
       <section class="panel" id="clDmgPanel" aria-labelledby="h-cl-dmg" hidden>
-        <details class="fold" open>
+        <details class="fold">
           <summary><h3 id="h-cl-dmg">Damage</h3><span class="sum" id="clDmgSum"></span></summary>
           <div class="fold-body" id="clDamage"></div>
         </details>
       </section>
       <section class="panel" id="clRepPanel" aria-labelledby="h-cl-rep" hidden>
-        <details class="fold" open>
+        <details class="fold">
           <summary><h3 id="h-cl-rep">Repairs</h3><span class="sum" id="clRepSum"></span></summary>
           <div class="fold-body" id="clRepairs"></div>
         </details>
