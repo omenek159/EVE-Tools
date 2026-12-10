@@ -90,8 +90,9 @@ export function summarize(L, sys) {
               ewarIn: { scram: 0, disrupt: 0, jam: 0 }, bounty: { total: 0, n: 0 }, fights: 0, combatSec: 0,
               timeSec: visits ? visits.reduce((a, v) => a + v.to - v.from, 0) : L.end - L.start };
   const hit = (o, n) => { o.total += n; o.hits++; if (n > o.max) o.max = n; };
-  // Damage tables: your weapons (dealt) and who shot you (taken), with the weapons they used when the log names them.
-  s.byWeapon = new Map(); s.byAttacker = new Map();
+  // Damage tables: your weapons and what you shot (dealt, with the weapons you used on each), and who shot you (taken,
+  // with the weapons they used when the log names them).
+  s.byWeapon = new Map(); s.byTarget = new Map(); s.byAttacker = new Map();
   const row = (map, name) => { let x = map.get(name); if (!x) map.set(name, x = { name, ...side(), weapons: new Set() }); return x; };
   const rep = (o, kind, n) => { const k = o[kind] ||= { total: 0, n: 0 }; k.total += n; k.n++; };
   const combat = [];
@@ -100,9 +101,11 @@ export function summarize(L, sys) {
     if (!inSys(e.t)) continue;
     if (e.k !== "bounty") combat.push(e.t);
     switch (e.k) {
-      case "dealt": s.timeline.push(e); hit(s.dealt, e.n); hit(row(s.byWeapon, e.w || "Unknown"), e.n); break;
+      case "dealt": { s.timeline.push(e); hit(s.dealt, e.n); hit(row(s.byWeapon, e.w || "Unknown"), e.n);
+        const tg = row(s.byTarget, e.who); hit(tg, e.n); if (e.w) tg.weapons.add(e.w); break; }
       case "taken": { s.timeline.push(e); hit(s.taken, e.n); const a = row(s.byAttacker, e.who); hit(a, e.n); if (e.w) a.weapons.add(e.w); break; }
-      case "missOut": s.dealt.misses++; row(s.byWeapon, e.w || "Unknown").misses++; break;
+      case "missOut": { s.dealt.misses++; row(s.byWeapon, e.w || "Unknown").misses++;
+        const tg = row(s.byTarget, e.who); tg.misses++; if (e.w) tg.weapons.add(e.w); break; }
       case "missIn": { s.taken.misses++; const a = row(s.byAttacker, e.who); a.misses++; if (e.w) a.weapons.add(e.w); break; }
       case "repIn": case "repOut": rep(s[e.k], e.sub, e.n); break;
       case "neutIn": s.neutIn.total += e.n; s.neutIn.n++; break;
@@ -205,7 +208,7 @@ function tile(label, value, small, lead) {
 }
 
 let sysSel = "";   // the system picked in the dropdown ("" = all)
-const sorts = { weapon: ["total", true], attacker: ["total", true] };   // per table: [column, descending]
+const sorts = { weapon: ["total", true], target: ["total", true], attacker: ["total", true] };   // per table: [column, descending]
 
 // "Name[TICKER](Ship)" (players) -> name with the ticker and ship in small text; NPC names as they are.
 function whoCell(name, extra) {
@@ -352,9 +355,10 @@ function renderMain() {
   chartData = S; renderChart();
 
   // Damage
-  $("clDmgSum").innerHTML = `<b>${nf0.format(S.byWeapon.size)}</b> weapon${S.byWeapon.size === 1 ? "" : "s"} · <b>${nf0.format(S.byAttacker.size)}</b> attacker${S.byAttacker.size === 1 ? "" : "s"}`;
+  $("clDmgSum").innerHTML = `<b>${nf0.format(S.byWeapon.size)}</b> weapon${S.byWeapon.size === 1 ? "" : "s"} · <b>${nf0.format(S.byTarget.size)}</b> target${S.byTarget.size === 1 ? "" : "s"} · <b>${nf0.format(S.byAttacker.size)}</b> attacker${S.byAttacker.size === 1 ? "" : "s"}`;
   $("clDamage").innerHTML =
     dmgTable("weapon", "By weapon (damage dealt)", "Weapon", S.byWeapon, S.dealt.total) +
+    dmgTable("target", "By target (damage dealt)", "Target", S.byTarget, S.dealt.total, x => [...x.weapons].join(", ")) +
     dmgTable("attacker", "By attacker (damage taken)", "Attacker", S.byAttacker, S.taken.total, x => [...x.weapons].join(", "));
 }
 
