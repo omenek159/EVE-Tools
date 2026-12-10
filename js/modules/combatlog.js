@@ -87,7 +87,16 @@ export function parseLog(text) {
   r.unknown = r.events.filter(e => e.k === "unknown").length;
   // Systems for the dropdown: each one once, in order of first arrival, with its visits' total time.
   const by = new Map();
-  for (const v of r.visits) { const s = by.get(v.name) || { name: v.name, sec: 0, visits: 0 }; s.sec += v.to - v.from; s.visits++; by.set(v.name, s); }
+  for (const v of r.visits) { const s = by.get(v.name) || { name: v.name, sec: 0, visits: 0, events: 0 }; s.sec += v.to - v.from; s.visits++; by.set(v.name, s); }
+  // events per system (same rule as summarize(): a line at the second of a jump counts for the system arrived in),
+  // so the dropdown lists only systems with something to show
+  for (let i = 0, j = 0; i < r.events.length; i++) {
+    const e = r.events[i];
+    if (e.k === "unknown") continue;
+    while (j < r.visits.length && e.t >= r.visits[j].to && !(e.t === r.visits[j].to && j === r.visits.length - 1)) j++;
+    const v = r.visits[j];
+    if (v && e.t >= v.from) by.get(v.name).events++;
+  }
   r.systems = [...by.values()];
   return r;
 }
@@ -539,13 +548,15 @@ function renderMain() {
   fightList = range ? summarize(L, sysSel || null, null).fightList : S.fightList;
   const fightAt = range ? fightList.findIndex(x => x.from === range.from && range.to === Math.max(x.from + 1, x.to)) : -1;
   const fopts = fightList.map((x, i) => `<option value="${i}"${i === fightAt ? " selected" : ""}>${i + 1}. ${hms(x.from)} – ${hms(x.to)} (${fmtDur(Math.max(1, x.to - x.from))})</option>`).join("");
-  const opts = L.systems.map(x => `<option value="${esc(x.name)}"${x.name === sysSel ? " selected" : ""}>${esc(x.name)} (${fmtDur(x.sec)}${x.visits > 1 ? `, ${x.visits} visits` : ""})</option>`).join("");
+  const shown = L.systems.filter(x => x.events);   // systems with nothing to show (travel) are left out
+  const opts = shown.map(x => `<option value="${esc(x.name)}"${x.name === sysSel ? " selected" : ""}>${esc(x.name)} (${fmtDur(x.sec)}${x.visits > 1 ? `, ${x.visits} visits` : ""})</option>`).join("");
   $("clHead").innerHTML = `
     <div class="cl-sumhead">
       <div><h2>${esc(L.listener || "Unknown character")}</h2><span class="sub">${fmtTime(L.start)} – ${fmtTime(L.end).slice(11)} ET</span></div>
       <label class="fld cl-sys">System
-        <select id="clSys"${L.systems.length ? "" : " disabled"}>
-          <option value="">${L.systems.length ? `All systems (${L.systems.length})` : "Not known (no jumps or undocks in this log)"}</option>${opts}
+        <select id="clSys"${shown.length ? "" : " disabled"}>
+          <option value="">${!L.systems.length ? "Not known (no jumps or undocks in this log)" : !shown.length ? `No activity in any of ${plural(L.systems.length, "system")}`
+            : `All systems (${nf0.format(shown.length)} of ${nf0.format(L.systems.length)} with activity)`}</option>${opts}
         </select></label>
       <label class="fld cl-sys">Fight
         <select id="clFight"${fightList.length ? "" : " disabled"}>
