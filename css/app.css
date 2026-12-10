@@ -379,3 +379,15 @@ table.stats-visits td.loc{text-align:left;font-family:var(--f-body);font-size:13
 .stats-range select,#visits select{width:auto}
 table.stats-visits th:nth-child(n+4){text-align:left}
 body.stats table.data th,body.stats table.data td{white-space:nowrap}
+
+/* ---------- Combat log ---------- */
+.dropzone{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;padding:22px 12px;border:2px dashed var(--line);border-radius:12px;background:var(--panel-2);cursor:pointer;text-align:center}
+.dropzone:hover,.dropzone.over{border-color:var(--accent)}
+.dropzone b{color:var(--accent);font-size:15px}
+.dropzone input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+.dropzone:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+dl.kv.one{grid-template-columns:1fr}
+dl.kv dd.cl-wrap{overflow-wrap:anywhere}
+dl.kv dd.cl-samples{font-family:var(--f-body);font-size:12px;color:var(--muted)}
+.cl-sumhead{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.cl-sumhead .cl-sys{width:min(100%,320px)}
