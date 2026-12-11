@@ -10,8 +10,7 @@
  * Running it again changes the settings and keeps the links and statistics already saved.
  *
  * Visitor statistics: a new instance keeps them in the database from the start ("usage": true in db.json). An
- * instance that already has statistics in cache/usage/ keeps using those files until cron/usage-import.php has
- * moved them into the database.
+ * instance that still has statistics in cache/usage/ (from before the database version) keeps using those files.
  */
 
 require __DIR__ . '/lib.php';
@@ -58,4 +57,4 @@ writeJsonAtomic("$site/cache/db.json", $c);
 @chmod("$site/cache/db.json", 0640);
 echo "Connected; table " . LINK_TABLE . " ready ($n links). Saved in $site/cache/db.json.\n";
 echo !empty($c['usage']) ? 'Visitor statistics are kept in the database (tables ' . usagePrefix($c) . "*).\n"
-    : "Visitor statistics are still kept in files ($site/cache/usage); move them with usage-import.php.\n";
+    : "Visitor statistics are still kept in files ($site/cache/usage); moving them needs cron/usage-import.php from git history (removed in 2026-12).\n";

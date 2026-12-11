@@ -65,7 +65,7 @@ function usageAgent(string $ua): array {
 // ---------------------------------------------------------------- storage: MySQL or files
 /*
  * MySQL (lib/db.php) holds the statistics once cache/db.json has "usage": true (set by cron/db-setup.php on a new
- * database, or by cron/usage-import.php, which moves an instance's files into the database). Tables, named with
+ * database; live and test were moved from files by cron/usage-import.php, removed after use). Tables, named with
  * the prefix "usagePrefix" from db.json (default "usage_"; live and test sharing one database need different ones):
  *   <prefix>beats   one row per heartbeat (the fields above, plus day = UTC day); kept USAGE_RAW_DAYS days
  *   <prefix>days    day, data = daySummary() as JSON; kept for good
@@ -353,7 +353,7 @@ function usageHousekeep(string $site): void {
     fclose($lock);
 }
 
-/** The same in the database. One run at a time (a MySQL named lock, shared with cron/usage-import.php). */
+/** The same in the database. One run at a time (a MySQL named lock). */
 function usageDbHousekeep(string $site, PDO $db, string $p): void {
     $lock = "eveTools.$p.housekeep";
     if (!(int)$db->query('SELECT GET_LOCK(' . $db->quote($lock) . ', 0)')->fetchColumn()) return;
