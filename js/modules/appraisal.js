@@ -61,11 +61,18 @@ const ownMarket = () => { const m = store.getJSON(KEY, {})?.market; return m in 
 const clean = s => s.replace(/[   ]/g, " ").replace(/\s+/g, " ").trim();
 const QTY = /^(?:x ?)?(\d{1,3}(?:[,. ']\d{3})+|\d+)(?: ?x)?$/i;
 function qtyOf(s) { const m = clean(s).match(QTY); return m ? parseInt(m[1].replace(/\D/g, ""), 10) : NaN; }
+// Item name (lower case) -> typeID, from the SDE extract's {typeID: [name, m³]}; a few SKIN names repeat: the oldest
+// (lowest) type wins.
+export function byNameOf(types) {
+  const m = new Map();
+  for (const [id, [name]] of Object.entries(types)) { const k = name.toLowerCase(); if (!m.has(k)) m.set(k, id); }
+  return m;
+}
 // Asset and contract lists mark some names with a trailing *; fittings add /OFFLINE to offline modules.
-const idOf = name => D.byName.get(clean(name).replace(/\s*\*$/, "").replace(/\s*\/offline$/i, "").toLowerCase());
+const idOfIn = byName => name => byName.get(clean(name).replace(/\s*\*$/, "").replace(/\s*\/offline$/i, "").toLowerCase());
 
 /** One line of the paste -> [typeID, quantity], "skip" (a line that names no item, e.g. "[Empty High slot]"), or null. */
-function parseLine(raw) {
+function parseLine(raw, idOf) {
   const cols = raw.split("\t");
   if (cols.length > 1) {                                     // list view: name, quantity (empty = 1), group, ...
     const id = idOf(cols[0]);
@@ -90,11 +97,12 @@ function parseLine(raw) {
   if (fit && (id = idOf(fit[1]))) return [id, 1];
   return null;
 }
-function parsePaste(text) {
-  const byId = new Map(), skipped = [];
+/** The paste -> {list: [{id, qty}] (the same item on several lines added up), skipped: [lines not recognised]}. */
+export function parsePaste(text, byName = D.byName) {
+  const idOf = idOfIn(byName), byId = new Map(), skipped = [];
   for (const raw of text.split(/\r?\n/)) {
     if (!raw.trim()) continue;
-    const r = parseLine(raw);
+    const r = parseLine(raw, idOf);
     if (r === "skip") continue;
     if (!r) { skipped.push(clean(raw)); continue; }
     byId.set(r[0], (byId.get(r[0]) || 0) + r[1]);
@@ -161,8 +169,7 @@ export async function mount(el) {
     return;
   }
   D = json;
-  D.byName = new Map();
-  for (const [id, [name]] of Object.entries(D.types)) { const k = name.toLowerCase(); if (!D.byName.has(k)) D.byName.set(k, id); }   // a few SKIN names repeat: the oldest type wins
+  D.byName = byNameOf(D.types);
 
   el.innerHTML = TEMPLATE;
   $ = id => el.querySelector("#" + id);

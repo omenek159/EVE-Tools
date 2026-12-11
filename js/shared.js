@@ -58,6 +58,16 @@ export const store = {
   remove(key) { try { localStorage.removeItem(key); } catch (e) {} },
 };
 
+/* ---------- app version (update check in app.js) ----------
+   VERSION_RE reads APP_VERSION out of js/version.js's text. cmpVersion compares versions part by part (so 2026.12.10
+   is newer than 2026.12.9, and 2026.12.1 newer than the old 1.5; a missing part counts as 0): >0 when a is newer. */
+export const VERSION_RE = /APP_VERSION\s*=\s*["']?(\d+(?:\.\d+)*)/;
+export function cmpVersion(a, b) {
+  const pa = String(a).split(".").map(Number), pb = String(b).split(".").map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) { const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d; }
+  return 0;
+}
+
 /* ---------- Combat log: fight gap (Settings) ----------
    Seconds without a combat line that end a fight. Set in Settings (app.js), read by Combat log; saved only when it
    isn't the default. A change fires "eve:fightgap". */
