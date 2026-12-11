@@ -3,4 +3,4 @@
 //   MINOR = 1 for the first release of that month, +1 for each later one: "2026.12.1" -> "2026.12.2" -> "2027.1.1"
 // Before 2026-12 versions were "MAJOR.MINOR" (last: "1.5"); any YEAR.MONTH.MINOR version counts as newer.
 // Open pages re-read this file every few minutes and offer a reload when the server's version is higher.
-export const APP_VERSION = "1.5";
+export const APP_VERSION = "2026.12.1";
