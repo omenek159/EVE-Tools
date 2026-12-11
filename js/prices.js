@@ -108,15 +108,18 @@ async function request(since) {
 }
 async function post(body, seconds) {
   const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), seconds * 1000);
-  let r;
-  try { r = await fetch(PRICES_URL, { method: "POST", body, signal: ctl.signal, headers: { Accept: "application/json" }, cache: "no-store" }); }
-  finally { clearTimeout(to); }
-  let json;
-  try { json = await r.json(); }
-  catch (_) {
-    const e = new Error(r.status === 404 ? "prices.php wasn't found on this server." : `The server answered with HTTP ${r.status} instead of price data. Check that PHP is enabled for prices.php.`);
-    e.noServer = true; throw e;
-  }
+  let r, json;
+  // The timer covers reading the body too: a connection that stalls mid-reply (sleep, network change) would
+  // otherwise leave sync() waiting for good, and every later check would only queue behind it.
+  try {
+    r = await fetch(PRICES_URL, { method: "POST", body, signal: ctl.signal, headers: { Accept: "application/json" }, cache: "no-store" });
+    try { json = await r.json(); }
+    catch (err) {
+      if (!(err instanceof SyntaxError)) throw err;   // timeout or lost connection: retried, not "no server"
+      const e = new Error(r.status === 404 ? "prices.php wasn't found on this server." : `The server answered with HTTP ${r.status} instead of price data. Check that PHP is enabled for prices.php.`);
+      e.noServer = true; throw e;
+    }
+  } finally { clearTimeout(to); }
   if (!r.ok || json.error) throw new Error(json.error || `The server answered with HTTP ${r.status}.`);
   return json;
 }
