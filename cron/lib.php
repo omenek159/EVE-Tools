@@ -79,7 +79,7 @@ function http(string $url, int $timeout, ?string $toFile = null, array $headers 
     curl_setopt_array($ch, $opt);
     $body = curl_exec($ch);
     $err = curl_error($ch);
-    curl_close($ch);
+    unset($ch);   // frees the handle (curl_close() is a deprecated no-op since PHP 8)
     if ($fh) fclose($fh);
     if ($body === false) throw new RuntimeException("request failed: $url ($err)");
     return $toFile ? '' : $body;
