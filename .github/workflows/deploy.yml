@@ -70,6 +70,7 @@ jobs:
             .claude/**
             cache/**
             cron/**
+            tests/**
             CLAUDE.md
             README.md
             js/version.js
