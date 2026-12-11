@@ -4,6 +4,8 @@
  *
  * GET prices.php?market=station:60003760&types=1230,62516,...[&since=<unix seconds>]
  * POST prices.php market=..&types=..[&since=..]  the same (js/prices.js posts: a long item list doesn't fit in a URL)
+ *     keep=1: the page is only keeping its saved copy current (no price tool open): items the saved copy lacks
+ *     are not fetched and nothing counts as asked for (cache/price_requests.json), so old pastes still expire.
  * GET prices.php?version=1                     -> {"version":"2026.12.1"} only
  * POST prices.php beat=1&pv=..&tool=..&m=..     -> 204; a visitor statistics heartbeat from js/app.js (lib/usage.php)
  * GET prices.php?adjusted=1&types=34,35,...    -> {"version","fetchedAt","data":{typeID: adjusted price}}
@@ -130,6 +132,7 @@ $typesRaw = (string)($in['types'] ?? '');
 if (!preg_match('/^\d{1,9}(,\d{1,9})*$/', $typesRaw) || substr_count($typesRaw, ',') >= TYPES_MAX) fail(400, 'Bad item list.');
 $types = array_map('intval', explode(',', $typesRaw));
 $since = isset($in['since']) ? (int)$in['since'] : 0;
+$keep  = !empty($in['keep']);   // the page only keeps its saved copy current: no on-demand fetch, not "asked for"
 
 // ---- adjusted prices ----
 if (isset($in['adjusted'])) {
@@ -164,7 +167,8 @@ if (!$c || !isset($c['fetchedAt'], $c['data'])) {
 $have = array_flip(array_map('intval', explode(',', $c['types'] ?? '')));
 $missing = array_values(array_filter($types, function ($id) use ($have) { return !isset($have[$id]); }));
 $asked = readJson(REQUESTS_FILE) ?? [];
-$touch = array_values(array_filter($types, function ($id) use ($asked) { return isset($asked[$id]) && time() - $asked[$id] > TOUCH_AFTER; }));
+$touch = $keep ? [] : array_values(array_filter($types, function ($id) use ($asked) { return isset($asked[$id]) && time() - $asked[$id] > TOUCH_AFTER; }));
+if ($missing && $keep) $missing = [];
 if ($missing) {
     $sde = readJson(SDE_FILE) ?? [];
     $known = ($sde['items'] ?? []) + ($sde['materials'] ?? []) + ((readJson(MARKET_FILE) ?? [])['types'] ?? []);

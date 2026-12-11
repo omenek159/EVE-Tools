@@ -100,10 +100,11 @@ export function want(ids) {
   if (added) { if (!lastSync) setTimeout(sync, 0); else sync(); }
 }
 
-async function request(since) {
+async function request(ids, since, keep) {
   // POST: the item list (over a thousand items once Reprocessing or Appraisal is open) is too long for a URL.
-  const body = new URLSearchParams({ market: S.hub, types: [...wanted].join(",") });
+  const body = new URLSearchParams({ market: S.hub, types: ids.join(",") });
   if (since) body.set("since", since);
+  if (keep) body.set("keep", 1);
   return post(body, 20);
 }
 async function post(body, seconds) {
@@ -126,19 +127,25 @@ async function post(body, seconds) {
 const errText = e => e.name === "AbortError" ? "The server didn't answer in time."
   : e instanceof TypeError ? "Couldn't reach your server. Check your connection." : e.message;
 
-/** Ask prices.php for anything newer (all of it when the market changed or new items are wanted). */
+/**
+ * Ask prices.php for anything newer (all of it when the market changed or new items are wanted).
+ * Until a tool has asked for prices (the page opened on a tool without them, e.g. Combat log), the items of the
+ * saved copy are kept up to date instead ("keep"), so Settings and the next price tool opened show current prices.
+ * Keep requests don't make the server fetch items it lacks or count them as asked for, so old pastes still expire.
+ */
 export async function sync() {
-  if (noServer || !wanted.size) return;
+  const keep = !wanted.size, ids = keep ? (S.cache ? S.cache.ids : []) : [...wanted];
+  if (noServer || !ids.length) return;
   if (syncing) { pending = true; return; }
   syncing = true; pending = false; lastSync = Date.now();
   clearTimeout(retryTimer); retryTimer = null;
   const hubAsked = S.hub;
   try {
-    const c = current(), complete = c && [...wanted].every(id => c.ids.includes(id));
-    const json = await request(complete ? Math.floor(c.at / 1000) : 0);
+    const c = current(), complete = c && ids.every(id => c.ids.includes(id));
+    const json = await request(ids, complete ? Math.floor(c.at / 1000) : 0, keep);
     if (hubAsked === S.hub) {
       jobAt = json.jobAt ? json.jobAt * 1000 : null;
-      if (json.data) { S.cache = { hub: S.hub, at: json.fetchedAt * 1000, ids: [...wanted], data: json.data }; save(); }
+      if (json.data) { S.cache = { hub: S.hub, at: json.fetchedAt * 1000, ids, data: json.data }; save(); }
     }
     error = ""; retryStep = 0;
   } catch (e) {
@@ -178,4 +185,7 @@ export async function live(ids, market = S.hub) {
 export function retry() { noServer = false; retryStep = 0; error = ""; emit(); sync(); }
 
 setInterval(sync, SYNC_EVERY);
+// A page that opens on a tool without prices still refreshes the saved copy (keep mode, see sync()). Waits a moment
+// so a price tool opening now asks first, in one request.
+setTimeout(() => { if (!lastSync) sync(); }, 3000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - lastSync > 60 * 1000) sync(); });
