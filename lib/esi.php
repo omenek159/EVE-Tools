@@ -117,7 +117,7 @@ function esiFetch(int $region, array $ids, array $stations, array &$types, array
             $h = $done['handle']; $r = $running[(int)$h]; unset($running[(int)$h]);
             $code = (int)curl_getinfo($h, CURLINFO_RESPONSE_CODE);
             $body = curl_multi_getcontent($h);
-            curl_multi_remove_handle($mh, $h); curl_close($h);
+            curl_multi_remove_handle($mh, $h);   // no curl_close(): deprecated no-op since PHP 8, the handle is freed when dropped
             $hd = $r['headers']; $id = $r['id'];
             if (isset($hd['x-ratelimit-remaining'])) {
                 $st['remain'] = (int)$hd['x-ratelimit-remaining']; $st['seenAt'] = time();
