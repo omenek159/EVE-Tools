@@ -87,7 +87,7 @@ function fuzzwork(string $market, array $ids): ?array {   // prices of $ids on $
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10, CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_USERAGENT => USER_AGENT, CURLOPT_ENCODING => '', CURLOPT_FAILONERROR => true]);
         $body = curl_exec($ch);
-        curl_close($ch);
+        unset($ch);   // frees the handle (curl_close() is a deprecated no-op since PHP 8)
     } else {
         $body = @file_get_contents($url, false, stream_context_create(['http' => ['timeout' => 10, 'user_agent' => USER_AGENT]]));
     }
