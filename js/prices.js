@@ -14,6 +14,7 @@ const MARKETS_URL = new URL("../data/markets.json", import.meta.url);
 const SYNC_EVERY = 2 * 60 * 1000;                   // ask for anything newer this often (the price job runs this often too)
 const JOB_LATE = 15 * 60 * 1000;                    // the price job hasn't run for this long: prices may be out of date
 const RETRY_MIN = [1, 2, 5];                        // minutes to wait after the 1st, 2nd, 3rd+ failure in a row
+const KEEP_FIRST = ["34"];                          // no saved copy yet (first visit, on a tool without prices): Tritanium, for the header's status
 const LIVE_PART = 300;                              // items per live-price request (the server fetches at most this many from ESI)
 export const BASES = {
   sellPct: "Sell, 5th percentile", sellMin: "Sell, lowest", buyMax: "Buy, highest",
@@ -46,8 +47,6 @@ function emit() { listeners.forEach(fn => { try { fn(); } catch (e) { console.er
 export function on(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 
 export const getMarkets = () => markets;
-/** Some open tool uses prices (the header shows the status only then). */
-export const active = () => wanted.size > 0;
 export const hub = () => S.hub;
 export const basis = () => S.basis;
 export const hubName = (v = S.hub) => markets[v] || v;
@@ -130,11 +129,12 @@ const errText = e => e.name === "AbortError" ? "The server didn't answer in time
 /**
  * Ask prices.php for anything newer (all of it when the market changed or new items are wanted).
  * Until a tool has asked for prices (the page opened on a tool without them, e.g. Combat log), the items of the
- * saved copy are kept up to date instead ("keep"), so Settings and the next price tool opened show current prices.
+ * saved copy are kept up to date instead ("keep"; just Tritanium without one), so the header, Settings and the next
+ * price tool opened show current prices.
  * Keep requests don't make the server fetch items it lacks or count them as asked for, so old pastes still expire.
  */
 export async function sync() {
-  const keep = !wanted.size, ids = keep ? (S.cache ? S.cache.ids : []) : [...wanted];
+  const keep = !wanted.size, ids = keep ? (S.cache && S.cache.ids.length ? S.cache.ids : KEEP_FIRST) : [...wanted];
   if (noServer || !ids.length) return;
   if (syncing) { pending = true; return; }
   syncing = true; pending = false; lastSync = Date.now();

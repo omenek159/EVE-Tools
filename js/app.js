@@ -149,7 +149,6 @@ function renderPrices() {
   const short = s.at ? `${P.hubName()} · ${fmtWhen(s.at)}` : s.noServer ? "No prices" : s.error ? "Prices: error" : "Loading prices…";
   document.getElementById("priceShort").textContent = short + (s.jobLate ? " ⚠" : "");
   btn.title = s.at ? `${P.hubName()} prices (${P.basisName().toLowerCase()}), updated ${fmtWhen(s.at)}${s.jobLate ? ". The server's price job hasn't run for a while, so they may be out of date." : ""}. Click to change.` : short;
-  btn.hidden = !P.active();
   document.getElementById("priceLong").innerHTML = s.at
     ? `${esc(P.hubName())}, ${s.items} items. Updated ${esc(fmtWhen(s.at))}. ` + (s.jobLate
       ? `<span class="warnsum">⚠ The server's price job hasn't run since ${esc(fmtWhen(s.jobAt))}, so these prices may be out of date.</span>` : "They refresh automatically.")
