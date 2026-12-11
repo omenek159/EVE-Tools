@@ -53,7 +53,7 @@ function load(m) {
   views.appendChild(el);
   const p = import(m.file)
     .catch(err => { err.importFailed = true; throw err; })
-    .then(async mod => { await mod.mount(el); onceDone(); return mod; })
+    .then(async mod => { await mod.mount(el); el.querySelectorAll(".side").forEach(watchSide); onceDone(); return mod; })
     .catch(err => {
       console.error(err);
       // After an update, a tool opened for the first time comes from the server while the files this page loaded
@@ -68,6 +68,28 @@ function load(m) {
   return p;
 }
 
+/* ---------- sticky side column ----------
+   .side sticks under the menu (css: top: var(--side-top, 58px)). A side column taller than the window would hide
+   its bottom until the main column had scrolled to its end (e.g. RDF's Nanoswarms below a long wave list), so its
+   sticky top follows the scroll instead: scrolling down moves it up with the page until its bottom is in view,
+   scrolling up moves it back down until its top is under the menu again. */
+const SIDE_TOP = 58, SIDE_GAP = 16;
+const sideTop = new WeakMap();   // side -> current sticky top (px)
+let lastY = scrollY;
+function placeSides(dy = 0) {
+  document.querySelectorAll("[data-view-panel]:not([hidden]) .side").forEach(side => {
+    const min = Math.min(SIDE_TOP, innerHeight - side.offsetHeight - SIDE_GAP);
+    const t = Math.max(min, Math.min(SIDE_TOP, (sideTop.get(side) ?? SIDE_TOP) - dy));
+    if (t === sideTop.get(side)) return;
+    sideTop.set(side, t);
+    if (t === SIDE_TOP) side.style.removeProperty("--side-top"); else side.style.setProperty("--side-top", `${t}px`);
+  });
+}
+const sideSize = typeof ResizeObserver === "function" ? new ResizeObserver(() => placeSides()) : null;
+function watchSide(side) { sideSize?.observe(side); placeSides(); }
+addEventListener("scroll", () => { const y = scrollY; placeSides(y - lastY); lastY = y; }, { passive: true });
+addEventListener("resize", () => placeSides());
+
 // #<tool> opens a tool; #<tool>/<id> also opens a shared link (js/links.js) in it.
 function route() {
   const [h, linkId] = location.hash.slice(1).split("/");
@@ -78,6 +100,7 @@ function route() {
     if (mod.openLink) mod.openLink(linkId); else history.replaceState(null, "", `#${m.id}`);
   }).catch(() => {});
   views.querySelectorAll("[data-view-panel]").forEach(p => p.hidden = p.dataset.viewPanel !== m.id);
+  placeSides();
   menu.querySelectorAll("a[data-view]").forEach(a => a.dataset.view === m.id ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   hideTip();
   if (m.id !== shownTool) { shownTool = m.id; beat(); }

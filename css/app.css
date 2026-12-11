@@ -74,7 +74,7 @@ h2{font-size:15px;font-weight:600;letter-spacing:0;color:var(--muted)}
 .muted{color:var(--muted)}
 .layout{display:grid;grid-template-columns:minmax(300px,370px) minmax(0,1fr);gap:20px;align-items:start;margin-top:16px}
 @media (max-width:900px){.layout{grid-template-columns:minmax(0,1fr)}}
-.side{display:flex;flex-direction:column;gap:16px;position:sticky;top:58px}
+.side{display:flex;flex-direction:column;gap:16px;position:sticky;top:var(--side-top,58px)}   /* --side-top: set by app.js when the column is taller than the window */
 @media (max-width:900px){.side{position:static}}
 .mainc{display:flex;flex-direction:column;gap:16px;min-width:0}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:12px;min-width:0;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:var(--shadow)}
