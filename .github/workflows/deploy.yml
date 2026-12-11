@@ -55,7 +55,7 @@ jobs:
           echo "Deploying ${{ github.ref_name }} to $SERVER_DIR (cron jobs to $CRON_DIR)"
 
       - name: Upload changed files (except js/version.js)
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
         with:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
@@ -70,6 +70,7 @@ jobs:
             .claude/**
             cache/**
             cron/**
+            tests/**
             CLAUDE.md
             README.md
             js/version.js

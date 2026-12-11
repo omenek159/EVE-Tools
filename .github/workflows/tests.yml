@@ -1,0 +1,23 @@
+# Runs the automated tests (tests/*.test.js, Node's built-in test runner: no packages) on every push and pull
+# request, and by hand (GitHub -> Actions -> Tests -> Run workflow). A failure marks the commit with a red ✗; it
+# doesn't stop a deploy. Run them locally with:  node --test "tests/*.test.js"
+
+name: Tests
+run-name: Tests on ${{ github.ref_name }}
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Run tests
+        run: node --test --test-reporter=spec "tests/*.test.js"

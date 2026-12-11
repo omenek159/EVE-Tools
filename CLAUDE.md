@@ -35,6 +35,8 @@ js/modules/<tool>.js     one file per tool
 img/nanoswarm/*.png      RDF Nanoswarm bonus icons (CCP's module/script icons, taken from the EVE University wiki)
 img/brackets/*.png       overview bracket icons by ship class, for Combat log (CCP's icons from the EVE University wiki's Icon_bracket_*.png, 16×16, made white glyphs with alpha so CSS draws them in the text colour)
 data/*.json              static data a module fetches (hand-maintained; game data that changes with patches comes from the SDE job instead)
+tests/*.test.js          automated tests of the calculations (Node's built-in runner, no packages); tests/browser-stub.js lets the modules load in Node; not deployed
+.github/workflows/tests.yml  runs the tests on every push and pull request
 ```
 
 ## Adding a tool
@@ -164,5 +166,6 @@ gh api -X POST repos/omenek159/eve-tools/actions/workflows/deploy.yml/dispatches
 
 ## Testing
 
+- **Automated tests** (`tests/*.test.js`, run with `node --test "tests/*.test.js"`, Node 22+; GitHub Actions runs them on every push, see `.github/workflows/tests.yml`): they check the calculations, not the page. Each file imports `./browser-stub.js` first (a few browser globals, no network, timers that don't keep Node running), then the module's exported functions. Covered so far: Combat log (`parseLog` / `summarize` on small made-up logs in the game's markup: damage, misses, repairs and capacitor, neuts, e-war, bounties, unknown lines, fight gap, systems, time range) and RDF (threat levels, and the data formula against the in-game values listed under RDF). Test logs use invented names, never lines from the user's own logs. When a confirmed value or format is added to this file, add it to the tests too; run them before "test it".
 - `PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8000` in the repo folder (the built-in server is otherwise single-threaded and a slow Fuzzwork fetch blocks every other request).
 - ES modules don't load from `file://`. Check each tab, both themes, and the browser console for errors.
