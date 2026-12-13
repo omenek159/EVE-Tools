@@ -226,6 +226,10 @@ textarea.mono{font-family:var(--f-mono);font-size:12px;resize:vertical;white-spa
 .share-target{font-size:13px;color:var(--muted);padding-bottom:7px}
 .share-target b{font-family:var(--f-mono);color:var(--fg);font-weight:600}
 .mkt{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--warn);border:1px solid var(--warn);border-radius:3px;padding:0 4px;margin-left:6px;vertical-align:1px}
+.mkt.live{color:var(--good);border-color:var(--good)} .mkt.none{color:var(--bad);border-color:var(--bad)}
+/* Appraisal: one column (no side panel); an item with no price is listed with its name dimmed */
+.ap-main{margin-top:16px}
+tr.noprice .nm{opacity:.5}
 .warnsum{color:var(--warn)}
 .give td.units{font-weight:600;color:var(--accent)}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
@@ -325,7 +329,10 @@ table.data.swarms tr.skip td.ico img{filter:grayscale(1);opacity:.5}
 .drawer .hint{font-size:12px;color:var(--muted)}
 .drawer .danger{color:var(--bad);border-color:var(--line)}
 .drawer .danger:hover{border-color:var(--bad)}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* "work in progress" text (Appraisal's "Getting live prices"): flashes between the text colour and green */
+.busy{animation:busy 1.2s ease-in-out infinite}
+@keyframes busy{0%,100%{color:var(--fg)}50%{color:var(--good)}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important} .busy{animation:none;color:var(--good)}}
 
 /* ---------- reprocessing ---------- */
 .skill-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 14px}

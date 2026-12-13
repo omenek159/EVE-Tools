@@ -12,8 +12,7 @@ const MODULES = [
     resetLabel: "Reset mining calculator", keys: ["oreProfitCalc.v1"] },
   { id: "reprocessing", label: "Reprocessing", file: "./modules/reprocessing.js",
     resetLabel: "Reset reprocessing settings", keys: ["eveTools.reprocessing.v1"] },
-  { id: "appraisal", label: "Appraisal", file: "./modules/appraisal.js",
-    resetLabel: "Reset appraisal market", keys: ["eveTools.appraisal.v1"] },
+  { id: "appraisal", label: "Appraisal", file: "./modules/appraisal.js", keys: [] },   // saves nothing (uses the app's market)
   { id: "incursions", label: "Incursions", file: "./modules/incursions.js", keys: [] },   // saves nothing
   { id: "combat-log", label: "Combat log", file: "./modules/combatlog.js",
     resetLabel: "Reset combat log fight gap", keys: ["eveTools.combatlog.v1"] },   // only the fight gap (Settings)
