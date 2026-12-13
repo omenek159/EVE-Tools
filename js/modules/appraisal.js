@@ -246,7 +246,7 @@ export async function mount(el) {
     const tile = (label, v, small = "", lead = false) => `<div class="tile${lead ? " lead" : ""}"><span>${label}</span><b>${v}</b>${small ? `<small>${small}</small>` : ""}</div>`;
     $("tiles").innerHTML = tile("Sell", iskFull(c.sell), `lowest sell, ${where}`)
       + tile("Buy", iskFull(c.buy), `highest buy, ${where}`)
-      + tile("Split", iskFull(c.split), "halfway between buy and sell", true)
+      + tile("Split", iskFull(c.split), "halfway between buy and sell")
       + tile("Volume", `${c.vol >= 100 ? nf0.format(c.vol) : nf2.format(c.vol)} m³`, `${nf0.format(c.units)} unit${c.units === 1 ? "" : "s"}, packaged`);
 
     renderAge();
