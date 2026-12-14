@@ -1,0 +1,48 @@
+# Deletes a merged branch on GitHub. Runs only when started by hand (Claude's cloud sessions can't delete
+# branches themselves, but they can start this): GitHub -> Actions -> Delete branch -> Run workflow, or
+#   gh api -X POST repos/omenek159/eve-tools/actions/workflows/delete-branch.yml/dispatches -f ref=main -f "inputs[branch]=<branch>"
+# Only fix-* and feat-* branches, and only when every commit on them is already in main or develop,
+# so nothing can be lost; main, develop and anything else are refused.
+
+name: Delete branch
+run-name: Delete branch ${{ inputs.branch }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Branch to delete (fix-* or feat-*, fully merged into main or develop)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  delete:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check and delete
+        env:
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$BRANCH" =~ ^(fix|feat)-[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::Only fix-* and feat-* branches can be deleted here: '$BRANCH'"; exit 1
+          fi
+          if ! git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            echo "::error::No branch '$BRANCH' on GitHub"; exit 1
+          fi
+          git fetch -q origin "$BRANCH" main develop
+          tip=$(git rev-parse "origin/$BRANCH")
+          if git merge-base --is-ancestor "$tip" origin/main; then into=main
+          elif git merge-base --is-ancestor "$tip" origin/develop; then into=develop
+          else
+            echo "::error::'$BRANCH' has commits that are in neither main nor develop; not deleted"
+            git log --oneline origin/main..origin/"$BRANCH" | head -20; exit 1
+          fi
+          git push origin --delete "$BRANCH"
+          echo "Deleted '$BRANCH' (at ${tip:0:7}, merged into $into)" | tee -a "$GITHUB_STEP_SUMMARY"

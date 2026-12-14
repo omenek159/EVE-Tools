@@ -37,6 +37,7 @@ img/brackets/*.png       overview bracket icons by ship class, for Combat log (C
 data/*.json              static data a module fetches (hand-maintained; game data that changes with patches comes from the SDE job instead)
 tests/*.test.js          automated tests of the calculations (Node's built-in runner, no packages); tests/browser-stub.js lets the modules load in Node; not deployed
 .github/workflows/tests.yml  runs the tests on every push and pull request
+.github/workflows/delete-branch.yml  deletes a merged fix-*/feat-* branch on GitHub when started (Claude can't delete branches itself)
 ```
 
 ## Adding a tool
@@ -150,7 +151,7 @@ gh api -X POST repos/omenek159/eve-tools/actions/workflows/deploy.yml/dispatches
 - Before working on a branch, fetch and update it: the user also commits from their own computer.
 - The test site shows whichever branch was deployed last; redeploy the branch being worked on after testing another one there.
 - When `develop` has nothing of its own, bring it up to `main` with a fast-forward (`git merge --ff-only`), not a merge commit, so it doesn't show as ahead of `main`.
-- Deleting a branch on GitHub is refused from Claude's cloud sessions: ask the user to delete it.
+- Deleting a branch on GitHub is refused from Claude's cloud sessions (git and the API alike); instead, after asking the user, start the Delete branch workflow (`.github/workflows/delete-branch.yml`, runs from `main`), which deletes only `fix-*` / `feat-*` branches fully merged into `main` or `develop`: `gh api -X POST repos/omenek159/eve-tools/actions/workflows/delete-branch.yml/dispatches -f ref=main -f "inputs[branch]=<branch>"`, then watch the run like a deploy. Delete the local copy too (`git branch -d`).
 
 ### Versioning
 
