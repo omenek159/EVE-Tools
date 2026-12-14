@@ -3,7 +3,7 @@
 // packaged volume, kept current by cron/sde.php). Market: the app's (Settings → Market prices); the price basis
 // doesn't apply, all three are shown. Each item first shows the app's Fuzzwork price (P.want / P.quote; items
 // Fuzzwork never priced are fetched on demand), marked "FW" (yellow), until its live price arrives: ESI order books
-// read by the server, at most 5 minutes old (P.live: prices.php?live=1, lib/esi.php), marked "LIVE" (green). An
+// read by the server, at most 5 minutes old (P.live: prices.php?live=1, lib/esi.php), shown with no tag. An
 // item with neither, and a line that names no known item, stays in the list, dimmed, marked "NO PRICE" (red), and
 // is left out of the totals (see Hosting → Live prices in CLAUDE.md).
 import { nf0, nf2, iskTip, esc, store } from "../shared.js";
@@ -229,18 +229,13 @@ export async function mount(el) {
       + tile("Volume", `${c.vol >= 100 ? nf0.format(c.vol) : nf2.format(c.vol)} m³`, `${nf0.format(c.units)} unit${c.units === 1 ? "" : "s"}, packaged`);
 
     renderAge();
-    const w = [], names = a => a.slice(0, 12).map(esc).join(", ") + (a.length > 12 ? ` and ${a.length - 12} more` : "");
+    const w = [];
     const none = loading ? items.skipped : [...c.rows.filter(r => r.src === "none").map(r => r.name), ...items.skipped];
     if (none.length) w.push("Some items have no price and are left out of the totals (marked NO PRICE in the list).");
     const fw = c.rows.filter(r => r.src === "fw");
     if (!loading && fw.length) {
       const why = [...new Set(fw.map(r => r.why).filter(Boolean))].join("; ");
       w.push(`${fw.length === c.rows.length ? "All items have" : `${fw.length} item${fw.length === 1 ? " has" : "s have"}`} Fuzzwork prices instead of live ones (marked FW${fw[0].at ? `, ${ago(fw[0].at)} old` : ""})${why ? `: ${esc(why)}` : ""}.`);
-    }
-    if (!loading) {                                  // while loading, the line next to Refresh prices says so
-      if (c.noSell.length) w.push(`No sell orders on ${where}, left out of Sell and Split: ${names(c.noSell)}.`);
-      const buyOnly = c.noBuy.filter(n => !c.noSell.includes(n));
-      if (buyOnly.length) w.push(`No buy orders on ${where}, left out of Buy and Split: ${names(buyOnly)}.`);
     }
     $("warns").innerHTML = w.map(t => `<p class="warn">${t}</p>`).join("");
 
@@ -250,9 +245,9 @@ export async function mount(el) {
       return sortDesc ? y - x : x - y;
     });
     const cols = [["name", "Item"], ["qty", "Quantity"], ["vol", "m³"], ["sell", "Sell"], ["buy", "Buy"], ["sellT", "Sell total"], ["buyT", "Buy total"], ["splitT", "Split total"]];
-    const money = v => v == null ? `<span class="muted">—</span>` : nf2.format(v), dash = `<span class="muted">—</span>`;
-    // FW (yellow) until the live price arrives, then LIVE (green); NO PRICE (red) once nothing has a price.
-    const tag = r => r.src === "esi" ? ` <span class="mkt live" title="Live price from ESI (orders last changed ${ago(r.at)} ago)">LIVE</span>`
+    const money = iskFull, dash = `<span class="muted">—</span>`;   // shortened like the totals, exact amount on hover
+    // FW (yellow) until the live price arrives, then no tag; NO PRICE (red) once nothing has a price.
+    const tag = r => r.src === "esi" ? ""
       : r.src === "fw" ? ` <span class="mkt" title="Fuzzwork price${r.at ? `, ${ago(r.at)} old` : ""}${loading ? ": getting the live price" : `: no live price from ESI${r.why ? ` (${esc(r.why)})` : ""}`}">FW</span>`
       : loading ? "" : ` <span class="mkt none" title="No sell or buy orders on ${where}">NO PRICE</span>`;
     const none1 = ` <span class="mkt none" title="Not recognised: not an item sold on the market, or a line this page can't read">NO PRICE</span>`;
