@@ -250,7 +250,7 @@ export async function mount(el) {
       return sortDesc ? y - x : x - y;
     });
     const cols = [["name", "Item"], ["qty", "Quantity"], ["vol", "m³"], ["sell", "Sell"], ["buy", "Buy"], ["sellT", "Sell total"], ["buyT", "Buy total"], ["splitT", "Split total"]];
-    const money = v => v == null ? `<span class="muted">—</span>` : nf2.format(v), dash = `<span class="muted">—</span>`;
+    const money = iskFull, dash = `<span class="muted">—</span>`;   // shortened like the totals, exact amount on hover
     // FW (yellow) until the live price arrives, then LIVE (green); NO PRICE (red) once nothing has a price.
     const tag = r => r.src === "esi" ? ` <span class="mkt live" title="Live price from ESI (orders last changed ${ago(r.at)} ago)">LIVE</span>`
       : r.src === "fw" ? ` <span class="mkt" title="Fuzzwork price${r.at ? `, ${ago(r.at)} old` : ""}${loading ? ": getting the live price" : `: no live price from ESI${r.why ? ` (${esc(r.why)})` : ""}`}">FW</span>`
