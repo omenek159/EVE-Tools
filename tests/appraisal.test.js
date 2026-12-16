@@ -2,7 +2,7 @@
 import "./browser-stub.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parsePaste, byNameOf, outlier } from "../js/modules/appraisal.js";
+import { parsePaste, byNameOf, outlier, sellOutlier } from "../js/modules/appraisal.js";
 
 // {typeID: [name, packaged m³]}, the shape of sde.php?set=market
 const TYPES = {
@@ -71,4 +71,12 @@ test("outliers: a price over 10× the average price", () => {
   assert.equal(outlier(104_300, 10_430), false);       // 10× exactly is not
   assert.equal(outlier(null, 10_430), false);          // no orders
   assert.equal(outlier(770_000_000, undefined), false); // no average price: never flagged
+});
+
+test("sell outliers: also over 10× the highest buy", () => {
+  assert.equal(sellOutlier(770_000_000, 3_644, 10_430), true);   // lone mistyped sell: far above both
+  assert.equal(sellOutlier(329_900, 80_000, 20_807), false);     // new SKIN: the average lags, the buy doesn't (2026-12)
+  assert.equal(sellOutlier(770_000_000, null, 10_430), true);    // no buy orders: the average alone
+  assert.equal(sellOutlier(300_000, 1, 40_000), false);          // lowball buy, sell under 10× the average
+  assert.equal(sellOutlier(770_000_000, 3_644, undefined), false); // no average price: never
 });

@@ -6,7 +6,8 @@
 // read by the server, at most 5 minutes old (P.live: prices.php?live=1, lib/esi.php), shown with no tag. An
 // item with neither, and a line that names no known item, stays in the list, dimmed, marked "NO PRICE" (red), and
 // is left out of the totals (see Hosting → Live prices in CLAUDE.md). A sell or buy price over OUTLIER times CCP's
-// average price (P.average: what the item has traded for lately) is tagged OUTLIER and warned about, but kept in
+// average price (P.average: what the item has traded for lately), a sell price also over OUTLIER times the highest
+// buy (sellOutlier), is tagged OUTLIER and warned about, but kept in
 // the totals: it is what the market holds (e.g. the only sell order left at 770M for a 17k module).
 import { nf0, nf2, isk as iskOf, iskTip, esc, store } from "../shared.js";
 import * as P from "../prices.js";
@@ -53,6 +54,12 @@ let avg = {};                                            // CCP's average prices
 export const OUTLIER = 10;
 /** Whether `price` is more than OUTLIER times the item's average price `ref` (no average price: never). */
 export const outlier = (price, ref) => price != null && ref > 0 && price > OUTLIER * ref;
+/**
+ * A lowest sell is an outlier only when it is also over OUTLIER times the highest buy (no buy orders: the average
+ * alone). CCP's average lags on items whose price moves fast: a new SKIN traded at 20–40k, then 80k, had an average
+ * of 20.8k while sell orders sat at 330k+ over an 80k buy (2026-12-16); a lone mistyped sell is far above both.
+ */
+export const sellOutlier = (sell, buy, avg) => outlier(sell, avg) && (buy == null || outlier(sell, buy));
 
 /* ---------- paste ---------- */
 // Quantities: 1000, 1,000, 1.000, 1 000 (game and browser separators); with an optional x before or after (5x, x5).
@@ -133,7 +140,7 @@ function compute() {
     const [name, v] = D.types[id], q = quoteOf(id);
     const sp = q.sell != null && q.buy != null ? (q.sell + q.buy) / 2 : null;
     const r = { id, name, qty, vol: v * qty, sell: q.sell, buy: q.buy, src: q.src, at: q.at, why: q.why, avg: avg[id],
-      oddSell: outlier(q.sell, avg[id]), oddBuy: outlier(q.buy, avg[id]),
+      oddSell: sellOutlier(q.sell, q.buy, avg[id]), oddBuy: outlier(q.buy, avg[id]),
       sellT: q.sell == null ? null : q.sell * qty, buyT: q.buy == null ? null : q.buy * qty, splitT: sp == null ? null : sp * qty };
     if (r.src === "none") return r;                     // no price: listed, left out of every total
     if (r.sellT == null) noSell.push(name); else sell += r.sellT;
@@ -263,9 +270,10 @@ export async function mount(el) {
     const tag = r => r.src === "esi" ? ""
       : r.src === "fw" ? ` <span class="mkt" title="Fuzzwork price${r.at ? `, ${ago(r.at)} old` : ""}${loading ? ": getting the live price" : `: no live price from ESI${r.why ? ` (${esc(r.why)})` : ""}`}">FW</span>`
       : loading ? "" : ` <span class="mkt none" title="No sell or buy orders on ${where}">NO PRICE</span>`;
-    // OUTLIER (yellow) before a sell or buy price over OUTLIER × the average price, with both in the tooltip.
+    // OUTLIER (yellow) before a sell or buy price over OUTLIER × the average price (a sell also over OUTLIER × the
+    // highest buy), with the ratios in the tooltip.
     const odd1 = (r, side) => r[side === "sell" ? "oddSell" : "oddBuy"]
-      ? `<span class="mkt odd" title="${side === "sell" ? "Lowest sell" : "Highest buy"} is ${nf0.format(Math.round(r[side] / r.avg))}× what this item has traded for lately (about ${esc(iskOf(r.avg))}, CCP's average price): probably a mistyped or bait order">OUTLIER</span> ` : "";
+      ? `<span class="mkt odd" title="${side === "sell" ? "Lowest sell" : "Highest buy"} is ${nf0.format(Math.round(r[side] / r.avg))}× what this item has traded for lately (about ${esc(iskOf(r.avg))}, CCP's average price)${side === "sell" && r.buy != null ? ` and ${nf0.format(Math.round(r.sell / r.buy))}× the highest buy` : ""}: probably a mistyped or bait order">OUTLIER</span> ` : "";
     const none1 = ` <span class="mkt none" title="Not recognised: not an item sold on the market, or a line this page can't read">NO PRICE</span>`;
     $("itemTable").innerHTML = `<thead><tr>${cols.map(([key, t]) => `<th data-sort="${key}" aria-sort="${key === k ? (sortDesc ? "descending" : "ascending") : "none"}">${t}${key === k ? (sortDesc ? " ▾" : " ▴") : ""}</th>`).join("")}</tr></thead><tbody>`
       + rows.map(r => `<tr${r.src === "none" && !loading ? ` class="noprice"` : ""}><td><span class="nm">${esc(r.name)}</span>${tag(r)}</td><td>${nf0.format(r.qty)}</td><td>${r.vol >= 100 ? nf0.format(r.vol) : nf2.format(r.vol)}</td>`
