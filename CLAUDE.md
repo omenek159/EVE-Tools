@@ -36,7 +36,7 @@ img/brackets/*.png       overview bracket icons by ship class, for Combat log (C
 data/*.json              static data a module fetches (hand-maintained; game data that changes with patches comes from the SDE job instead)
 tests/*.test.js          automated tests of the calculations (Node's built-in runner, no packages); tests/browser-stub.js lets the modules load in Node; not deployed
 .github/workflows/tests.yml  runs the tests on every push and pull request
-.github/workflows/delete-branch.yml  deletes a merged fix-*/feat-* branch on GitHub when started (Claude can't delete branches itself)
+.github/workflows/delete-branch.yml  deletes a merged branch (any but main/develop) on GitHub when started (Claude can't delete branches itself)
 ```
 
 ## Adding a tool
@@ -146,10 +146,11 @@ gh api -X POST repos/omenek159/eve-tools/actions/workflows/deploy.yml/dispatches
 - **Release** (when the user says so): set the version on `develop` → merge `develop` into `main` → push and deploy `main` to live → merge `main` into the `feat-*` branches.
 - **Urgent fix to live:** `fix-*` from `main` → set the version → test on the test site → merge into `main` → push and deploy `main` to live → merge `main` into `develop` and every `feat-*` (otherwise the next release would undo the fix) → delete the `fix-*` branch.
 - **Bug in an unreleased feature:** fix it on its `feat-*` branch (merge that into `develop` again if it's already there).
+- **Before starting any change, ask the user which branch it goes on and which branch to create it from** (e.g. commit on `develop`, or a new `feat-<name>` from `develop`, or `fix-<name>` from `main`), and wait for the answer before editing; suggest one from the rules above. This holds even when the session was started on a `claude/*` branch.
 - Before working on a branch, fetch and update it: the user also commits from their own computer.
 - The test site shows whichever branch was deployed last; redeploy the branch being worked on after testing another one there.
 - When `develop` has nothing of its own, bring it up to `main` with a fast-forward (`git merge --ff-only`), not a merge commit, so it doesn't show as ahead of `main`.
-- Deleting a branch on GitHub is refused from Claude's cloud sessions (git and the API alike); instead, after asking the user, start the Delete branch workflow (`.github/workflows/delete-branch.yml`, runs from `main`), which deletes only `fix-*` / `feat-*` branches fully merged into `main` or `develop`: `gh api -X POST repos/omenek159/eve-tools/actions/workflows/delete-branch.yml/dispatches -f ref=main -f "inputs[branch]=<branch>"`, then watch the run like a deploy. Delete the local copy too (`git branch -d`).
+- Deleting a branch on GitHub is refused from Claude's cloud sessions (git and the API alike); instead, after asking the user, start the Delete branch workflow (`.github/workflows/delete-branch.yml`, runs from `main`), which deletes any branch but `main` and `develop` (`fix-*`, `feat-*`, `claude/*`, …), only when it is fully merged into `main` or `develop`: `gh api -X POST repos/omenek159/eve-tools/actions/workflows/delete-branch.yml/dispatches -f ref=main -f "inputs[branch]=<branch>"`, then watch the run like a deploy. Delete the local copy too (`git branch -d`).
 
 ### Versioning
 

@@ -1,8 +1,8 @@
 # Deletes a merged branch on GitHub. Runs only when started by hand (Claude's cloud sessions can't delete
 # branches themselves, but they can start this): GitHub -> Actions -> Delete branch -> Run workflow, or
 #   gh api -X POST repos/omenek159/eve-tools/actions/workflows/delete-branch.yml/dispatches -f ref=main -f "inputs[branch]=<branch>"
-# Only fix-* and feat-* branches, and only when every commit on them is already in main or develop,
-# so nothing can be lost; main, develop and anything else are refused.
+# Any branch but main and develop (fix-*, feat-*, claude/*, ...), and only when every commit on it is already in
+# main or develop, so nothing can be lost.
 
 name: Delete branch
 run-name: Delete branch ${{ inputs.branch }}
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       branch:
-        description: "Branch to delete (fix-* or feat-*, fully merged into main or develop)"
+        description: "Branch to delete (any but main and develop, fully merged into main or develop)"
         required: true
         type: string
 
@@ -30,8 +30,11 @@ jobs:
           BRANCH: ${{ inputs.branch }}
         run: |
           set -euo pipefail
-          if ! [[ "$BRANCH" =~ ^(fix|feat)-[A-Za-z0-9._-]+$ ]]; then
-            echo "::error::Only fix-* and feat-* branches can be deleted here: '$BRANCH'"; exit 1
+          if [[ "$BRANCH" == main || "$BRANCH" == develop ]]; then
+            echo "::error::'$BRANCH' is never deleted"; exit 1
+          fi
+          if ! [[ "$BRANCH" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]] || [[ "$BRANCH" == *..* ]]; then
+            echo "::error::Not a branch name: '$BRANCH'"; exit 1
           fi
           if ! git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
             echo "::error::No branch '$BRANCH' on GitHub"; exit 1
