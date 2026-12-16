@@ -5,8 +5,10 @@
 // Fuzzwork never priced are fetched on demand), marked "FW" (yellow), until its live price arrives: ESI order books
 // read by the server, at most 5 minutes old (P.live: prices.php?live=1, lib/esi.php), shown with no tag. An
 // item with neither, and a line that names no known item, stays in the list, dimmed, marked "NO PRICE" (red), and
-// is left out of the totals (see Hosting → Live prices in CLAUDE.md).
-import { nf0, nf2, iskTip, esc, store } from "../shared.js";
+// is left out of the totals (see Hosting → Live prices in CLAUDE.md). A sell or buy price over OUTLIER times CCP's
+// adjusted price (P.adjusted: what the item has traded for lately) is tagged OUTLIER and warned about, but kept in
+// the totals: it is what the market holds (e.g. the only sell order left at 770M for a 17k module).
+import { nf0, nf2, isk as iskOf, iskTip, esc, store } from "../shared.js";
 import * as P from "../prices.js";
 import { leaveLink, linkUI, SHARE_BUTTON, LINK_NOTE } from "../links.js";
 
@@ -45,6 +47,12 @@ let D, $, items = null, pasteText = "", link = null, render = () => {};
 let sortBy = "sellT", sortDesc = true;
 let live = {}, liveErr = "", loading = false, seq = 0;   // live prices of the items (P.live) on `market`
 let market = null;                                       // the app's market (Settings) the live prices are for
+let adj = {};                                            // CCP's adjusted prices of the items (P.adjusted)
+
+/* ---------- outliers ---------- */
+export const OUTLIER = 10;
+/** Whether `price` is more than OUTLIER times the item's adjusted price `ref` (no adjusted price: never). */
+export const outlier = (price, ref) => price != null && ref > 0 && price > OUTLIER * ref;
 
 /* ---------- paste ---------- */
 // Quantities: 1000, 1,000, 1.000, 1 000 (game and browser separators); with an optional x before or after (5x, x5).
@@ -124,7 +132,8 @@ function compute() {
   const rows = items.list.map(({ id, qty }) => {
     const [name, v] = D.types[id], q = quoteOf(id);
     const sp = q.sell != null && q.buy != null ? (q.sell + q.buy) / 2 : null;
-    const r = { id, name, qty, vol: v * qty, sell: q.sell, buy: q.buy, src: q.src, at: q.at, why: q.why,
+    const r = { id, name, qty, vol: v * qty, sell: q.sell, buy: q.buy, src: q.src, at: q.at, why: q.why, adj: adj[id],
+      oddSell: outlier(q.sell, adj[id]), oddBuy: outlier(q.buy, adj[id]),
       sellT: q.sell == null ? null : q.sell * qty, buyT: q.buy == null ? null : q.buy * qty, splitT: sp == null ? null : sp * qty };
     if (r.src === "none") return r;                     // no price: listed, left out of every total
     if (r.sellT == null) noSell.push(name); else sell += r.sellT;
@@ -141,6 +150,7 @@ async function fetchLive() {
   if (!items) return;
   const n = ++seq, ids = items.list.map(e => e.id);
   P.want(ids);                                       // Fuzzwork prices first (fetched on demand if never priced)
+  P.adjusted(ids).then(a => { if (n === seq) { adj = a; render(); } }, () => {});   // none: no outlier tags
   loading = true; liveErr = ""; render();
   try { const got = await P.live(ids, market); if (n === seq) live = got; }
   catch (e) { if (n === seq) { live = {}; liveErr = e.message; } }
@@ -238,6 +248,8 @@ export async function mount(el) {
       const why = [...new Set(fw.map(r => r.why).filter(Boolean))].join("; ");
       w.push(`${fw.length === c.rows.length ? "All items have" : `${fw.length} item${fw.length === 1 ? " has" : "s have"}`} Fuzzwork prices instead of live ones (marked FW${fw[0].at ? `, ${ago(fw[0].at)} old` : ""})${why ? `: ${esc(why)}` : ""}.`);
     }
+    const odd = c.rows.filter(r => r.oddSell || r.oddBuy);
+    if (odd.length) w.push(`${odd.length === 1 ? "1 item has a price" : `${odd.length} items have prices`} over ${OUTLIER}× what ${odd.length === 1 ? "it has" : "they have"} traded for lately (marked OUTLIER): probably a mistyped or bait order. Check before trusting the totals.`);
     $("warns").innerHTML = w.map(t => `<p class="warn">${t}</p>`).join("");
 
     const k = sortBy, rows = c.rows.slice().sort((a, b) => {
@@ -251,10 +263,13 @@ export async function mount(el) {
     const tag = r => r.src === "esi" ? ""
       : r.src === "fw" ? ` <span class="mkt" title="Fuzzwork price${r.at ? `, ${ago(r.at)} old` : ""}${loading ? ": getting the live price" : `: no live price from ESI${r.why ? ` (${esc(r.why)})` : ""}`}">FW</span>`
       : loading ? "" : ` <span class="mkt none" title="No sell or buy orders on ${where}">NO PRICE</span>`;
+    // OUTLIER (yellow) before a sell or buy price over OUTLIER × the adjusted price, with both in the tooltip.
+    const odd1 = (r, side) => r[side === "sell" ? "oddSell" : "oddBuy"]
+      ? `<span class="mkt odd" title="${side === "sell" ? "Lowest sell" : "Highest buy"} is ${nf0.format(Math.round(r[side] / r.adj))}× what this item has traded for lately (about ${esc(iskOf(r.adj))}, CCP's adjusted price): probably a mistyped or bait order">OUTLIER</span> ` : "";
     const none1 = ` <span class="mkt none" title="Not recognised: not an item sold on the market, or a line this page can't read">NO PRICE</span>`;
     $("itemTable").innerHTML = `<thead><tr>${cols.map(([key, t]) => `<th data-sort="${key}" aria-sort="${key === k ? (sortDesc ? "descending" : "ascending") : "none"}">${t}${key === k ? (sortDesc ? " ▾" : " ▴") : ""}</th>`).join("")}</tr></thead><tbody>`
       + rows.map(r => `<tr${r.src === "none" && !loading ? ` class="noprice"` : ""}><td><span class="nm">${esc(r.name)}</span>${tag(r)}</td><td>${nf0.format(r.qty)}</td><td>${r.vol >= 100 ? nf0.format(r.vol) : nf2.format(r.vol)}</td>`
-        + `<td>${money(r.sell)}</td><td>${money(r.buy)}</td><td>${iskFull(r.sellT)}</td><td>${iskFull(r.buyT)}</td><td>${iskFull(r.splitT)}</td></tr>`).join("")
+        + `<td>${odd1(r, "sell")}${money(r.sell)}</td><td>${odd1(r, "buy")}${money(r.buy)}</td><td>${iskFull(r.sellT)}</td><td>${iskFull(r.buyT)}</td><td>${iskFull(r.splitT)}</td></tr>`).join("")
       + items.skipped.map(t => `<tr class="noprice"><td><span class="nm">${esc(t)}</span>${none1}</td>${`<td>${dash}</td>`.repeat(7)}</tr>`).join("")
       + `<tr class="total"><td>Total</td><td>${nf0.format(c.units)}</td><td>${c.vol >= 100 ? nf0.format(c.vol) : nf2.format(c.vol)}</td><td></td><td></td><td>${iskFull(c.sell)}</td><td>${iskFull(c.buy)}</td><td>${iskFull(c.split)}</td></tr></tbody>`;
   }

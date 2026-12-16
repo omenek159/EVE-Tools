@@ -181,6 +181,26 @@ export async function live(ids, market = S.hub) {
   return Object.fromEntries(ids.map(id => [id, c[id]]).filter(([, q]) => q));
 }
 
+/* ---------- CCP's adjusted prices (ESI /markets/prices, saved hourly by the price job) ---------- */
+const adjCache = {};                                // {typeID: adjusted price | null (none)}
+let adjAt = 0;                                      // when the server's copy was fetched (unix s)
+/**
+ * CCP's adjusted prices of `ids` ({typeID: ISK}; items without one are left out): roughly what each item has
+ * traded for lately across New Eden. Appraisal uses them to spot sell or buy orders far from the usual price.
+ * Asks the server only for items it hasn't asked about in the last hour. Throws when the server can't answer.
+ */
+export async function adjusted(ids) {
+  const fresh = Date.now() / 1000 - adjAt < 3600;
+  const due = [...new Set(ids.map(String))].filter(id => !fresh || !(id in adjCache));
+  for (let i = 0; i < due.length; i += 5000) {
+    const part = due.slice(i, i + 5000);
+    const json = await post(new URLSearchParams({ adjusted: 1, types: part.join(",") }), 30);
+    for (const id of part) adjCache[id] = json.data?.[id] ?? null;
+    adjAt = json.fetchedAt || adjAt;
+  }
+  return Object.fromEntries(ids.map(id => [id, adjCache[id]]).filter(([, a]) => a > 0));
+}
+
 /** "Try again" after an error. */
 export function retry() { noServer = false; retryStep = 0; error = ""; emit(); sync(); }
 

@@ -2,7 +2,7 @@
 import "./browser-stub.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parsePaste, byNameOf } from "../js/modules/appraisal.js";
+import { parsePaste, byNameOf, outlier } from "../js/modules/appraisal.js";
 
 // {typeID: [name, packaged m³]}, the shape of sde.php?set=market
 const TYPES = {
@@ -61,4 +61,13 @@ test("lines that name no known item are listed", () => {
 test("repeated names: the oldest (lowest) type ID wins", () => {
   const m = byNameOf({ 77: ["Same SKIN", 0], 12: ["Same SKIN", 0] });
   assert.equal(m.get("same skin"), "12");
+});
+
+test("outliers: a price over 10× the adjusted price", () => {
+  assert.equal(outlier(770_000_000, 11_459), true);    // the lone 770M sell order of a ~17k module (2026-12)
+  assert.equal(outlier(17_000, 11_459), false);
+  assert.equal(outlier(114_591, 11_459), true);        // just over 10×
+  assert.equal(outlier(114_590, 11_459), false);       // 10× exactly is not
+  assert.equal(outlier(null, 11_459), false);          // no orders
+  assert.equal(outlier(770_000_000, undefined), false); // no adjusted price: never flagged
 });
