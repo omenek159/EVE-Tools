@@ -256,7 +256,7 @@ export async function mount(el) {
       w.push(`${fw.length === c.rows.length ? "All items have" : `${fw.length} item${fw.length === 1 ? " has" : "s have"}`} Fuzzwork prices instead of live ones (marked FW${fw[0].at ? `, ${ago(fw[0].at)} old` : ""})${why ? `: ${esc(why)}` : ""}.`);
     }
     const odd = c.rows.filter(r => r.oddSell || r.oddBuy);
-    if (odd.length) w.push(`${odd.length === 1 ? "1 item has a price" : `${odd.length} items have prices`} over ${OUTLIER}× what ${odd.length === 1 ? "it has" : "they have"} traded for lately (marked OUTLIER): probably a mistyped or bait order. Check before trusting the totals.`);
+    if (odd.length) w.push(`${odd.length === 1 ? "1 item has a price" : `${odd.length} items have prices`} over ${OUTLIER}× what ${odd.length === 1 ? "it has" : "they have"} traded for lately (marked OUTLIER): ${odd.length === 1 ? "its value" : "their value"} may be much too high. Check before trusting the totals.`);
     $("warns").innerHTML = w.map(t => `<p class="warn">${t}</p>`).join("");
 
     const k = sortBy, rows = c.rows.slice().sort((a, b) => {
@@ -273,7 +273,7 @@ export async function mount(el) {
     // OUTLIER (yellow) before a sell or buy price over OUTLIER × the average price (a sell also over OUTLIER × the
     // highest buy), with the ratios in the tooltip.
     const odd1 = (r, side) => r[side === "sell" ? "oddSell" : "oddBuy"]
-      ? `<span class="mkt odd" title="${side === "sell" ? "Lowest sell" : "Highest buy"} is ${nf0.format(Math.round(r[side] / r.avg))}× what this item has traded for lately (about ${esc(iskOf(r.avg))}, CCP's average price)${side === "sell" && r.buy != null ? ` and ${nf0.format(Math.round(r.sell / r.buy))}× the highest buy` : ""}: probably a mistyped or bait order">OUTLIER</span> ` : "";
+      ? `<span class="mkt odd" title="${side === "sell" ? "Lowest sell" : "Highest buy"} is ${nf0.format(Math.round(r[side] / r.avg))}× what this item has traded for lately (about ${esc(iskOf(r.avg))}, CCP's average price)${side === "sell" && r.buy != null ? ` and ${nf0.format(Math.round(r.sell / r.buy))}× the highest buy` : ""}: the ${side} value may be much too high">OUTLIER</span> ` : "";
     const none1 = ` <span class="mkt none" title="Not recognised: not an item sold on the market, or a line this page can't read">NO PRICE</span>`;
     $("itemTable").innerHTML = `<thead><tr>${cols.map(([key, t]) => `<th data-sort="${key}" aria-sort="${key === k ? (sortDesc ? "descending" : "ascending") : "none"}">${t}${key === k ? (sortDesc ? " ▾" : " ▴") : ""}</th>`).join("")}</tr></thead><tbody>`
       + rows.map(r => `<tr${r.src === "none" && !loading ? ` class="noprice"` : ""}><td><span class="nm">${esc(r.name)}</span>${tag(r)}</td><td>${nf0.format(r.qty)}</td><td>${r.vol >= 100 ? nf0.format(r.vol) : nf2.format(r.vol)}</td>`
