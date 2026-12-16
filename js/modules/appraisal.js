@@ -22,7 +22,7 @@ const TEMPLATE = `
   <div class="mainc ap-main">
       <section class="panel" id="results" aria-labelledby="h-ap-out" hidden>
         <div class="head"><h2 id="h-ap-out">Value</h2>
-          <span class="scan-actions"><span class="sub" id="age" role="status"></span><button class="btn" id="refresh" type="button" disabled>Refresh prices</button></span></div>
+          <span class="scan-actions"><span class="sub" id="age" role="status"></span><button class="btn" id="refresh" type="button" disabled>Refresh prices</button><button class="btn" id="clearTop" type="button" title="Clear the pasted items and the results">Clear</button></span></div>
         <div class="tiles" id="tiles"></div>
         <div id="warns"></div>
         <div class="tablewrap"><table class="data sortable" id="itemTable"></table></div>
@@ -184,6 +184,7 @@ export async function mount(el) {
   $("paste").addEventListener("input", e => { pasteText = e.target.value; leaveLink("appraisal"); });
   $("clear").addEventListener("click", () => { $("paste").value = pasteText = ""; items = null; live = {}; seq++; loading = false; $("pasteErr").hidden = true; leaveLink("appraisal"); render(); });
   $("refresh").addEventListener("click", fetchLive);
+  $("clearTop").addEventListener("click", () => { $("clear").click(); $("paste").focus(); });   // same as Clear under the paste box
   setInterval(() => { if (items && !$("results").hidden) renderAge(); }, 15000);   // the Refresh button
   $("itemTable").addEventListener("click", e => {
     const th = e.target.closest("th[data-sort]"); if (!th) return;
