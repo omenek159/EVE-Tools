@@ -181,24 +181,26 @@ export async function live(ids, market = S.hub) {
   return Object.fromEntries(ids.map(id => [id, c[id]]).filter(([, q]) => q));
 }
 
-/* ---------- CCP's adjusted prices (ESI /markets/prices, saved hourly by the price job) ---------- */
-const adjCache = {};                                // {typeID: adjusted price | null (none)}
-let adjAt = 0;                                      // when the server's copy was fetched (unix s)
+/* ---------- CCP's average prices (ESI /markets/prices, saved hourly by the price job) ---------- */
+const avgCache = {};                                // {typeID: average price | null (none)}
+let avgAt = 0;                                      // when the server's copy was fetched (unix s)
 /**
- * CCP's adjusted prices of `ids` ({typeID: ISK}; items without one are left out): roughly what each item has
- * traded for lately across New Eden. Appraisal uses them to spot sell or buy orders far from the usual price.
- * Asks the server only for items it hasn't asked about in the last hour. Throws when the server can't answer.
+ * CCP's average prices of `ids` ({typeID: ISK}; items without one are left out): what each item has traded for
+ * lately across New Eden. Appraisal uses them to spot sell or buy orders far from the usual price. Not the adjusted
+ * price: for salvage it is far below the market (Tangled Power Conduit: adjusted 402, average 103,621, Jita ~90k,
+ * 2026-12). Asks the server only for items it hasn't asked about in the last hour. Throws when the server can't
+ * answer.
  */
-export async function adjusted(ids) {
-  const fresh = Date.now() / 1000 - adjAt < 3600;
-  const due = [...new Set(ids.map(String))].filter(id => !fresh || !(id in adjCache));
+export async function average(ids) {
+  const fresh = Date.now() / 1000 - avgAt < 3600;
+  const due = [...new Set(ids.map(String))].filter(id => !fresh || !(id in avgCache));
   for (let i = 0; i < due.length; i += 5000) {
     const part = due.slice(i, i + 5000);
     const json = await post(new URLSearchParams({ adjusted: 1, types: part.join(",") }), 30);
-    for (const id of part) adjCache[id] = json.data?.[id] ?? null;
-    adjAt = json.fetchedAt || adjAt;
+    for (const id of part) avgCache[id] = json.average?.[id] || null;
+    avgAt = json.fetchedAt || avgAt;
   }
-  return Object.fromEntries(ids.map(id => [id, adjCache[id]]).filter(([, a]) => a > 0));
+  return Object.fromEntries(ids.map(id => [id, avgCache[id]]).filter(([, a]) => a > 0));
 }
 
 /** "Try again" after an error. */

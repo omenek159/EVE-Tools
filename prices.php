@@ -8,7 +8,7 @@
  *     are not fetched and nothing counts as asked for (cache/price_requests.json), so old pastes still expire.
  * GET prices.php?version=1                     -> {"version":"2026.12.1"} only
  * POST prices.php beat=1&pv=..&tool=..&m=..     -> 204; a visitor statistics heartbeat from js/app.js (lib/usage.php)
- * GET prices.php?adjusted=1&types=34,35,...    -> {"version","fetchedAt","data":{typeID: adjusted price}}
+ * GET prices.php?adjusted=1&types=34,35,...    -> {"version","fetchedAt","data":{typeID: adjusted price},"average":{typeID: average price}}
  * POST prices.php live=1&market=..&types=..      -> {"version","market","data":{typeID:{sell,buy,at,exp,src}},"why"}
  *     Live prices from ESI (lib/esi.php, for Appraisal): lowest sell and highest buy now, cached on the server
  *     until ESI refreshes them (every 5 minutes); src "fw" = the Fuzzwork price instead, and "why" says why.
@@ -139,7 +139,10 @@ if (isset($in['adjusted'])) {
     $a = readJson(CACHE_DIR . '/adjusted_prices.json');
     if (!$a || !isset($a['fetchedAt'], $a['data'])) fail(503, 'The server has no adjusted prices yet: its price job (cron/prices.php) hasn\'t run.');
     $out = ['version' => pageVersion(), 'fetchedAt' => $a['fetchedAt']];
-    if ($a['fetchedAt'] > $since) $out['data'] = array_intersect_key($a['data'], array_flip($types));
+    if ($a['fetchedAt'] > $since) {
+        $out['data'] = array_intersect_key($a['data'], array_flip($types));
+        $out['average'] = array_intersect_key($a['average'] ?? [], array_flip($types));   // CCP's average prices (Appraisal)
+    }
     echo json_encode($out);
     exit;
 }

@@ -63,11 +63,12 @@ test("repeated names: the oldest (lowest) type ID wins", () => {
   assert.equal(m.get("same skin"), "12");
 });
 
-test("outliers: a price over 10× the adjusted price", () => {
-  assert.equal(outlier(770_000_000, 11_459), true);    // the lone 770M sell order of a ~17k module (2026-12)
-  assert.equal(outlier(17_000, 11_459), false);
-  assert.equal(outlier(114_591, 11_459), true);        // just over 10×
-  assert.equal(outlier(114_590, 11_459), false);       // 10× exactly is not
-  assert.equal(outlier(null, 11_459), false);          // no orders
-  assert.equal(outlier(770_000_000, undefined), false); // no adjusted price: never flagged
+test("outliers: a price over 10× the average price", () => {
+  assert.equal(outlier(770_000_000, 10_430), true);    // the lone 770M sell order of a ~17k module (2026-12)
+  assert.equal(outlier(17_000, 10_430), false);
+  assert.equal(outlier(90_190, 103_621), false);       // salvage: fine against the average (its adjusted price is 402)
+  assert.equal(outlier(104_301, 10_430), true);        // just over 10×
+  assert.equal(outlier(104_300, 10_430), false);       // 10× exactly is not
+  assert.equal(outlier(null, 10_430), false);          // no orders
+  assert.equal(outlier(770_000_000, undefined), false); // no average price: never flagged
 });

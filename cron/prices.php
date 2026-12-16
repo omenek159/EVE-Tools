@@ -11,7 +11,8 @@
  *
  *   <site>/cache/prices_<market>.json   {"fetchedAt","checkedAt","orderset","types","data":{typeID:{buy,sell}}}
  *   <site>/cache/prices_state.json      {"orderset","checkedAt","seenAt","runAt","error"}
- *   <site>/cache/adjusted_prices.json   {"fetchedAt","data":{typeID: adjusted price}} from ESI, at most hourly
+ *   <site>/cache/adjusted_prices.json   {"fetchedAt","data":{typeID: adjusted price},"average":{typeID: average price}}
+ *                                       from ESI, at most hourly (average: Appraisal's outlier check)
  *                                       (CCP's reference price, used e.g. for reprocessing tax; changes about daily)
  *
  * Items priced: every ore, compressed ore and gas in data/ores.json; from cache/sde/reprocessing.json (once the
@@ -152,12 +153,15 @@ try {
         $state['adjustedTriedAt'] = time();
         try {
             $rows = httpJson(ESI_PRICES, 60, [ESI_COMPAT]);
-            $out = [];
-            foreach ($rows as $r) if (isset($r['type_id'], $r['adjusted_price'])) $out[(int)$r['type_id']] = (float)$r['adjusted_price'];
+            $out = []; $avg = [];
+            foreach ($rows as $r) {
+                if (isset($r['type_id'], $r['adjusted_price'])) $out[(int)$r['type_id']] = (float)$r['adjusted_price'];
+                if (isset($r['type_id'], $r['average_price']) && $r['average_price'] > 0) $avg[(int)$r['type_id']] = (float)$r['average_price'];
+            }
             if (count($out) < 1000 || empty($out[34])) throw new RuntimeException('the reply has too few prices');
-            ksort($out);
-            $changed = !$adj || ($adj['data'] ?? null) != $out;
-            writeJsonAtomic($adjFile, ['fetchedAt' => $changed ? time() : $adj['fetchedAt'], 'checkedAt' => time(), 'data' => $out]);
+            ksort($out); ksort($avg);
+            $changed = !$adj || ($adj['data'] ?? null) != $out || ($adj['average'] ?? null) != $avg;
+            writeJsonAtomic($adjFile, ['fetchedAt' => $changed ? time() : $adj['fetchedAt'], 'checkedAt' => time(), 'data' => $out, 'average' => $avg]);
             if ($changed) say('adjusted prices: ' . count($out) . ' items');
             $state['adjustedFailed'] = false;
         } catch (Throwable $e) {

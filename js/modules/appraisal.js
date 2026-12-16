@@ -6,7 +6,7 @@
 // read by the server, at most 5 minutes old (P.live: prices.php?live=1, lib/esi.php), shown with no tag. An
 // item with neither, and a line that names no known item, stays in the list, dimmed, marked "NO PRICE" (red), and
 // is left out of the totals (see Hosting → Live prices in CLAUDE.md). A sell or buy price over OUTLIER times CCP's
-// adjusted price (P.adjusted: what the item has traded for lately) is tagged OUTLIER and warned about, but kept in
+// average price (P.average: what the item has traded for lately) is tagged OUTLIER and warned about, but kept in
 // the totals: it is what the market holds (e.g. the only sell order left at 770M for a 17k module).
 import { nf0, nf2, isk as iskOf, iskTip, esc, store } from "../shared.js";
 import * as P from "../prices.js";
@@ -47,11 +47,11 @@ let D, $, items = null, pasteText = "", link = null, render = () => {};
 let sortBy = "sellT", sortDesc = true;
 let live = {}, liveErr = "", loading = false, seq = 0;   // live prices of the items (P.live) on `market`
 let market = null;                                       // the app's market (Settings) the live prices are for
-let adj = {};                                            // CCP's adjusted prices of the items (P.adjusted)
+let avg = {};                                            // CCP's average prices of the items (P.average)
 
 /* ---------- outliers ---------- */
 export const OUTLIER = 10;
-/** Whether `price` is more than OUTLIER times the item's adjusted price `ref` (no adjusted price: never). */
+/** Whether `price` is more than OUTLIER times the item's average price `ref` (no average price: never). */
 export const outlier = (price, ref) => price != null && ref > 0 && price > OUTLIER * ref;
 
 /* ---------- paste ---------- */
@@ -132,8 +132,8 @@ function compute() {
   const rows = items.list.map(({ id, qty }) => {
     const [name, v] = D.types[id], q = quoteOf(id);
     const sp = q.sell != null && q.buy != null ? (q.sell + q.buy) / 2 : null;
-    const r = { id, name, qty, vol: v * qty, sell: q.sell, buy: q.buy, src: q.src, at: q.at, why: q.why, adj: adj[id],
-      oddSell: outlier(q.sell, adj[id]), oddBuy: outlier(q.buy, adj[id]),
+    const r = { id, name, qty, vol: v * qty, sell: q.sell, buy: q.buy, src: q.src, at: q.at, why: q.why, avg: avg[id],
+      oddSell: outlier(q.sell, avg[id]), oddBuy: outlier(q.buy, avg[id]),
       sellT: q.sell == null ? null : q.sell * qty, buyT: q.buy == null ? null : q.buy * qty, splitT: sp == null ? null : sp * qty };
     if (r.src === "none") return r;                     // no price: listed, left out of every total
     if (r.sellT == null) noSell.push(name); else sell += r.sellT;
@@ -150,7 +150,7 @@ async function fetchLive() {
   if (!items) return;
   const n = ++seq, ids = items.list.map(e => e.id);
   P.want(ids);                                       // Fuzzwork prices first (fetched on demand if never priced)
-  P.adjusted(ids).then(a => { if (n === seq) { adj = a; render(); } }, () => {});   // none: no outlier tags
+  P.average(ids).then(a => { if (n === seq) { avg = a; render(); } }, () => {});   // none: no outlier tags
   loading = true; liveErr = ""; render();
   try { const got = await P.live(ids, market); if (n === seq) live = got; }
   catch (e) { if (n === seq) { live = {}; liveErr = e.message; } }
@@ -263,9 +263,9 @@ export async function mount(el) {
     const tag = r => r.src === "esi" ? ""
       : r.src === "fw" ? ` <span class="mkt" title="Fuzzwork price${r.at ? `, ${ago(r.at)} old` : ""}${loading ? ": getting the live price" : `: no live price from ESI${r.why ? ` (${esc(r.why)})` : ""}`}">FW</span>`
       : loading ? "" : ` <span class="mkt none" title="No sell or buy orders on ${where}">NO PRICE</span>`;
-    // OUTLIER (yellow) before a sell or buy price over OUTLIER × the adjusted price, with both in the tooltip.
+    // OUTLIER (yellow) before a sell or buy price over OUTLIER × the average price, with both in the tooltip.
     const odd1 = (r, side) => r[side === "sell" ? "oddSell" : "oddBuy"]
-      ? `<span class="mkt odd" title="${side === "sell" ? "Lowest sell" : "Highest buy"} is ${nf0.format(Math.round(r[side] / r.adj))}× what this item has traded for lately (about ${esc(iskOf(r.adj))}, CCP's adjusted price): probably a mistyped or bait order">OUTLIER</span> ` : "";
+      ? `<span class="mkt odd" title="${side === "sell" ? "Lowest sell" : "Highest buy"} is ${nf0.format(Math.round(r[side] / r.avg))}× what this item has traded for lately (about ${esc(iskOf(r.avg))}, CCP's average price): probably a mistyped or bait order">OUTLIER</span> ` : "";
     const none1 = ` <span class="mkt none" title="Not recognised: not an item sold on the market, or a line this page can't read">NO PRICE</span>`;
     $("itemTable").innerHTML = `<thead><tr>${cols.map(([key, t]) => `<th data-sort="${key}" aria-sort="${key === k ? (sortDesc ? "descending" : "ascending") : "none"}">${t}${key === k ? (sortDesc ? " ▾" : " ▴") : ""}</th>`).join("")}</tr></thead><tbody>`
       + rows.map(r => `<tr${r.src === "none" && !loading ? ` class="noprice"` : ""}><td><span class="nm">${esc(r.name)}</span>${tag(r)}</td><td>${nf0.format(r.qty)}</td><td>${r.vol >= 100 ? nf0.format(r.vol) : nf2.format(r.vol)}</td>`
