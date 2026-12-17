@@ -7,7 +7,7 @@
 // item with neither, and a line that names no known item, stays in the list, dimmed, marked "NO PRICE" (red), and
 // is left out of the totals (see Hosting → Live prices in CLAUDE.md). A sell or buy price over OUTLIER times CCP's
 // average price (P.average: what the item has traded for lately), a sell price also over OUTLIER times the highest
-// buy (sellOutlier), is tagged OUTLIER and warned about, but kept in
+// buy (sellOutlier), is highlighted (warning colour, the reason after the exact amount on hover) and warned about, but kept in
 // the totals: it is what the market holds (e.g. the only sell order left at 770M for a 17k module).
 import { nf0, nf2, isk as iskOf, iskTip, esc, store } from "../shared.js";
 import * as P from "../prices.js";
@@ -118,7 +118,7 @@ export function parsePaste(text, byName = D.byName) {
 const itemsText = list => list.map(([id, q]) => `${D.types[id][0]}\t${q}`).join("\n");
 
 // A shortened ISK value (1.43B) that shows the exact amount on hover (iskTip in shared.js).
-const iskFull = v => v == null ? `<span class="muted">—</span>` : iskTip(v);
+const iskFull = (v, note) => v == null ? `<span class="muted">—</span>` : iskTip(v, note);
 
 /* ---------- prices ---------- */
 // Sell/buy of an item: the live price ("esi"), else the app's Fuzzwork copy, or the server's Fuzzwork price sent with
@@ -256,7 +256,7 @@ export async function mount(el) {
       w.push(`${fw.length === c.rows.length ? "All items have" : `${fw.length} item${fw.length === 1 ? " has" : "s have"}`} Fuzzwork prices instead of live ones (marked FW${fw[0].at ? `, ${ago(fw[0].at)} old` : ""})${why ? `: ${esc(why)}` : ""}.`);
     }
     const odd = c.rows.filter(r => r.oddSell || r.oddBuy);
-    if (odd.length) w.push(`${odd.length === 1 ? "1 item has a price" : `${odd.length} items have prices`} over ${OUTLIER}× what ${odd.length === 1 ? "it has" : "they have"} traded for lately (marked OUTLIER): ${odd.length === 1 ? "its value" : "their value"} may be much too high. Check before trusting the totals.`);
+    if (odd.length) w.push(`${odd.length === 1 ? "1 item has a price" : `${odd.length} items have prices`} over ${OUTLIER}× what ${odd.length === 1 ? "it has" : "they have"} traded for lately (highlighted): ${odd.length === 1 ? "its value" : "their value"} may be much too high. Check before trusting the totals.`);
     $("warns").innerHTML = w.map(t => `<p class="warn">${t}</p>`).join("");
 
     const k = sortBy, rows = c.rows.slice().sort((a, b) => {
@@ -270,14 +270,14 @@ export async function mount(el) {
     const tag = r => r.src === "esi" ? ""
       : r.src === "fw" ? ` <span class="mkt" title="Fuzzwork price${r.at ? `, ${ago(r.at)} old` : ""}${loading ? ": getting the live price" : `: no live price from ESI${r.why ? ` (${esc(r.why)})` : ""}`}">FW</span>`
       : loading ? "" : ` <span class="mkt none" title="No sell or buy orders on ${where}">NO PRICE</span>`;
-    // OUTLIER (yellow) before a sell or buy price over OUTLIER × the average price (a sell also over OUTLIER × the
-    // highest buy), with the ratios in the tooltip.
-    const odd1 = (r, side) => r[side === "sell" ? "oddSell" : "oddBuy"]
-      ? `<span class="mkt odd" title="${side === "sell" ? "Lowest sell" : "Highest buy"} is ${nf0.format(Math.round(r[side] / r.avg))}× what this item has traded for lately (about ${esc(iskOf(r.avg))}, CCP's average price)${side === "sell" && r.buy != null ? ` and ${nf0.format(Math.round(r.sell / r.buy))}× the highest buy` : ""}: the ${side} value may be much too high">OUTLIER</span> ` : "";
+    // A sell or buy price over OUTLIER × the average price (a sell also over OUTLIER × the highest buy) and its row
+    // total are highlighted; hovering shows the exact amount, then why (iskTip's note).
+    const why = (r, side) => r[side === "sell" ? "oddSell" : "oddBuy"]
+      ? `${side === "sell" ? "Lowest sell" : "Highest buy"} is ${nf0.format(Math.round(r[side] / r.avg))}× what this item has traded for lately (about ${iskOf(r.avg)}, CCP's average price)${side === "sell" && r.buy != null ? ` and ${nf0.format(Math.round(r.sell / r.buy))}× the highest buy` : ""}: the ${side} value may be much too high.` : "";
     const none1 = ` <span class="mkt none" title="Not recognised: not an item sold on the market, or a line this page can't read">NO PRICE</span>`;
     $("itemTable").innerHTML = `<thead><tr>${cols.map(([key, t]) => `<th data-sort="${key}" aria-sort="${key === k ? (sortDesc ? "descending" : "ascending") : "none"}">${t}${key === k ? (sortDesc ? " ▾" : " ▴") : ""}</th>`).join("")}</tr></thead><tbody>`
       + rows.map(r => `<tr${r.src === "none" && !loading ? ` class="noprice"` : ""}><td><span class="nm">${esc(r.name)}</span>${tag(r)}</td><td>${nf0.format(r.qty)}</td><td>${r.vol >= 100 ? nf0.format(r.vol) : nf2.format(r.vol)}</td>`
-        + `<td>${odd1(r, "sell")}${money(r.sell)}</td><td>${odd1(r, "buy")}${money(r.buy)}</td><td>${iskFull(r.sellT)}</td><td>${iskFull(r.buyT)}</td><td>${iskFull(r.splitT)}</td></tr>`).join("")
+        + `<td>${money(r.sell, why(r, "sell"))}</td><td>${money(r.buy, why(r, "buy"))}</td><td>${iskFull(r.sellT, why(r, "sell"))}</td><td>${iskFull(r.buyT, why(r, "buy"))}</td><td>${iskFull(r.splitT)}</td></tr>`).join("")
       + items.skipped.map(t => `<tr class="noprice"><td><span class="nm">${esc(t)}</span>${none1}</td>${`<td>${dash}</td>`.repeat(7)}</tr>`).join("")
       + `<tr class="total"><td>Total</td><td>${nf0.format(c.units)}</td><td>${c.vol >= 100 ? nf0.format(c.vol) : nf2.format(c.vol)}</td><td></td><td></td><td>${iskFull(c.sell)}</td><td>${iskFull(c.buy)}</td><td>${iskFull(c.split)}</td></tr></tbody>`;
   }

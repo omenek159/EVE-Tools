@@ -14,9 +14,14 @@ export function isk(v) {
   return nf2.format(v);
 }
 export const fullIsk = v => v == null ? "no orders" : nf2.format(v) + " ISK";
-/** isk(v) as HTML: a shortened value (1.2M, 3.40B, 12.5k) shows the exact amount on hover (handler below). */
-export const iskTip = v => v == null || Math.abs(v) < 1e3 ? isk(v) : `<span class="isk-full" data-isk="${v}">${isk(v)}</span>`;
 export const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+/**
+ * isk(v) as HTML: a shortened value (1.2M, 3.40B, 12.5k) shows the exact amount on hover (handler below).
+ * With `note` (plain text), the value is highlighted (.odd: warning colour) and the note follows the exact amount
+ * in the tooltip, whatever the size of the value (Appraisal's outlier prices).
+ */
+export const iskTip = (v, note = "") => v == null || (!note && Math.abs(v) < 1e3) ? isk(v)
+  : `<span class="isk-full${note ? " odd" : ""}" data-isk="${v}"${note ? ` data-note="${esc(note)}"` : ""}>${isk(v)}</span>`;
 
 /* ---------- tooltip (one shared element) ---------- */
 const tip = document.getElementById("tip");
@@ -42,7 +47,7 @@ addEventListener("scroll", hideTip, { passive: true });
 // Exact amount of any iskTip() value, in every tool (on tap too: touch browsers send mouseover).
 document.addEventListener("mouseover", e => {
   const v = e.target.closest?.("[data-isk]");
-  if (v) showTip(v, fullIsk(+v.dataset.isk), { below: true });
+  if (v) showTip(v, fullIsk(+v.dataset.isk) + (v.dataset.note ? `<div class="tip-note">${esc(v.dataset.note)}</div>` : ""), { below: true });
 });
 document.addEventListener("mouseout", e => {
   const v = e.target.closest?.("[data-isk]");
