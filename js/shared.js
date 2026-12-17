@@ -17,11 +17,11 @@ export const fullIsk = v => v == null ? "no orders" : nf2.format(v) + " ISK";
 export const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 /**
  * isk(v) as HTML: a shortened value (1.2M, 3.40B, 12.5k) shows the exact amount on hover (handler below).
- * With `note` (plain text), the value is highlighted (.odd: warning colour) and the note follows the exact amount
- * in the tooltip, whatever the size of the value (Appraisal's outlier prices).
+ * With `note` (plain text), the value is highlighted (.odd: warning colour, a "!" before it) and the note follows the
+ * exact amount in the tooltip, whatever the size of the value (Appraisal's outlier prices).
  */
 export const iskTip = (v, note = "") => v == null || (!note && Math.abs(v) < 1e3) ? isk(v)
-  : `<span class="isk-full${note ? " odd" : ""}" data-isk="${v}"${note ? ` data-note="${esc(note)}"` : ""}>${isk(v)}</span>`;
+  : `<span class="isk-full${note ? " odd" : ""}" data-isk="${v}"${note ? ` data-note="${esc(note)}"` : ""}>${note ? `<b class="odd-mark" aria-hidden="true">!</b>` : ""}${isk(v)}</span>`;
 
 /* ---------- tooltip (one shared element) ---------- */
 const tip = document.getElementById("tip");

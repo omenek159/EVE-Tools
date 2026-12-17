@@ -252,6 +252,7 @@ table.data.sortable th:hover{color:var(--fg)}
 table.data.sortable td:first-child{white-space:nowrap}
 .isk-full{cursor:help;text-decoration:underline dotted var(--muted);text-underline-offset:3px}
 .isk-full.odd{color:var(--warn);text-decoration-color:var(--warn)}   /* a price with a reason in its tooltip (Appraisal outliers) */
+.isk-full .odd-mark{display:inline-block;margin-right:4px;font-weight:700}   /* inline-block: not underlined */
 #tip .tip-note{margin-top:6px;padding-top:6px;border-top:1px solid var(--line);color:var(--warn)}
 table.data tr.grade td.hname{padding:2px 8px 2px 16px}
 table.data tr.grade.solo td.hname{padding:2px 8px 2px 4px}
