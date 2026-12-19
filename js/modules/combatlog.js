@@ -39,6 +39,7 @@ export function parseLog(text) {
   const r = { listener, start: started ? tsOf(started) : null, end: null, entries: 0, events: [], visits: [], unknownSamples: [] };
   const arrive = (name, at) => { if (r.visits.at(-1)?.name !== name) r.visits.push({ name, from: at }); };
   const ev = (t, k, n = 0, sub, who, w) => r.events.push({ t, k, n, sub, who, w });
+  let wormholes = 0;
 
   for (const line of lines) {
     const m = ENTRY.exec(line);
@@ -47,6 +48,14 @@ export function parseLog(text) {
     r.entries++; r.end = t;
     if (r.start == null) r.start = t;
 
+    // A wormhole jump writes no "Jumping from" line, and the log never names a wormhole system. The one trace is this
+    // notice on arriving in a wormhole system with an effect (Pulsar, Wolf-Rayet, ...): each one starts an unnamed
+    // "Wormhole n" visit. A wormhole without an effect leaves nothing, so its time stays with the system before it.
+    if (cat === "notify" && /^Local spatial phenomena may cause strange effects on your ship systems/.test(txt)) {
+      if (!r.visits.length) r.visits.push({ name: "Unknown system", from: r.start });   // where the log began isn't known
+      r.visits.push({ name: `Wormhole ${++wormholes}`, from: t });
+      continue;
+    }
     if (cat === "None") {
       let s = /^Jumping from (.+) to (.+)$/.exec(txt);
       if (s) { if (!r.visits.length) arrive(s[1], r.start); arrive(s[2], t); continue; }   // the first jump also names where the log began

@@ -169,6 +169,26 @@ test("systems: visits from jumps and undocks, activity per system, summary per s
   assert.equal(summarize(L, "Gamma", null).bounty.total, 1000);
 });
 
+test("systems: a wormhole jump writes no line; the spatial phenomena notice starts an unnamed wormhole visit", () => {
+  const phenomena = hms => `${at(hms)} (notify) Local spatial phenomena may cause strange effects on your ship systems.`;
+  const L = log(
+    jump("19:00:00", "Alpha", "Beta"),
+    dealt("19:00:30", 5, "Rat", "Gun"),
+    phenomena("19:01:00"),                      // through a wormhole from Beta
+    dealt("19:01:10", 100, "Sleeper", "Gun"),
+    phenomena("19:02:00"),                      // on into another wormhole
+    dealt("19:02:10", 20, "Sleeper", "Gun"),
+    undock("19:03:00", "Gamma"),
+  );
+  assert.deepEqual(L.visits.map(v => v.name), ["Alpha", "Beta", "Wormhole 1", "Wormhole 2", "Gamma"]);
+  assert.deepEqual(L.systems.map(s => [s.name, s.events]), [["Alpha", 0], ["Beta", 1], ["Wormhole 1", 1], ["Wormhole 2", 1], ["Gamma", 0]]);
+  assert.equal(summarize(L, "Beta", null).dealt.total, 5);
+  assert.equal(summarize(L, "Wormhole 1", null).dealt.total, 100);
+  assert.equal(summarize(L, "Wormhole 2", null).dealt.total, 20);
+  // a log that begins in a wormhole system: the time before the notice is an unknown system
+  assert.deepEqual(log(dealt("19:00:10", 1, "Rat", "Gun"), phenomena("19:01:00")).visits.map(v => v.name), ["Unknown system", "Wormhole 1"]);
+});
+
 test("time range: only lines inside it, both ends included", () => {
   const L = log(
     dealt("19:00:00", 1, "Rat", "Gun"),
